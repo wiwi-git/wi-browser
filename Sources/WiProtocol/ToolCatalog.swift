@@ -115,5 +115,8 @@ public enum ToolCatalog {
         ToolSpec(
             "fill_form", title: "폼 채우기", "여러 칸을 한 번에 채우고, 바뀐 부분을 돌려준다. 보내기 버튼은 누르지 않는다.",
             [.init("fields", .fields, "채울 칸. value는 글, 드롭다운의 항목 이름, 체크 칸은 true나 false", required: true), .tab]),
+        ToolSpec(
+            "find", title: "찾기", "페이지에서 정규식에 맞는 줄만 요소 번호와 함께 돌려준다. 대소문자는 가리지 않는다. 긴 페이지를 다 읽지 않아도 된다.",
+            [.init("pattern", .string, "정규식. 예: 총액|합계", required: true), .tab]),
     ]
 }

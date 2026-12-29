@@ -62,6 +62,32 @@ struct Snapshot: Sendable {
         elementCount = elements
     }
 
+    /// 정규식에 맞는 줄. 긴 글은 찾은 곳의 앞뒤만 남긴다. 시간 안에 끝나지 않으면 nil.
+    static func search(_ lines: [Line], _ regex: NSRegularExpression, timeout: Double) -> [Line]? {
+        let end = Date.now.addingTimeInterval(timeout)
+        var found: [Line] = []
+        for line in lines {
+            var match: NSRange?, isLate = false
+            let whole = NSRange(line.text.startIndex..., in: line.text)
+            regex.enumerateMatches(in: line.text, options: .reportProgress, range: whole) { result, _, stop in
+                if let result { match = result.range }
+                isLate = Date.now > end
+                if match != nil || isLate { stop.pointee = true }
+            }
+            if let match { found.append(Line(text: excerpt(line.text, around: match), inView: line.inView)) } else if isLate { return nil }
+        }
+        return found
+    }
+
+    private static func excerpt(_ text: String, around match: NSRange) -> String {
+        guard text.count > 300, let range = Range(match, in: text) else { return text }
+        // 요소의 번호는 앞에 있으므로 자르지 않는다.
+        if text.drop(while: { $0 == " " }).hasPrefix("[") { return text }
+        let start = text.index(range.lowerBound, offsetBy: -120, limitedBy: text.startIndex) ?? text.startIndex
+        let end = text.index(range.upperBound, offsetBy: 120, limitedBy: text.endIndex) ?? text.endIndex
+        return (start == text.startIndex ? "" : "…") + text[start..<end] + (end == text.endIndex ? "" : "…")
+    }
+
     /// 한도를 넘으면 화면에 보이는 줄을 먼저 남기고, 남은 자리를 앞에서부터 채운다.
     static func fit(_ lines: [Line], limit: Int) -> String {
         let total = lines.reduce(0) { $0 + $1.text.count + 1 }

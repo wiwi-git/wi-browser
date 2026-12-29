@@ -126,4 +126,26 @@ extension BrowserTests {
         let stuck = await call(router, session, "fill_form", ["fields": [try field("이름", "김철수"), try field("배송", "없는 것")]])
         #expect(stuck.text.contains("no_option") && stuck.text.contains("앞의 1칸"), "\(stuck.text)")
     }
+
+    @Test func 정규식으로_필요한_줄만_찾는다() async throws {
+        let session = trusted(7)
+        let filler = (0..<300).map { "<p>문단 \($0)</p>" }.joined()
+        let long = String(repeating: "가나다 ", count: 200)
+        let (router, _, _) = try await open("""
+            \(filler)<p>총액: 12,300원</p><button onclick="document.title='눌림'">결과 보기</button>
+            <p>\(long)바늘\(long)</p><p>\(String(repeating: "a", count: 60))!</p>
+            """, session)
+        let price = await call(router, session, "find", ["pattern": "총액.*[0-9,]+원|결과 보기"])
+        #expect(price.text.contains("2줄") && price.text.contains("12,300원") && !price.text.contains("문단"), "\(price.text)")
+        _ = await call(router, session, "click", ["ref": try ref(price.text, "결과 보기")])
+        await eventually("찾은 번호로 누른다") { session.currentTab?.title == "눌림" }
+        let needle = await call(router, session, "find", ["pattern": "바늘"])
+        #expect(needle.text.contains("바늘") && needle.text.count < 600)
+        #expect(await call(router, session, "find", ["pattern": "없는 글"]).text.contains("찾은 곳 없음"))
+        #expect(await call(router, session, "find", ["pattern": "("]).text.contains("bad_arguments"))
+        // 끝나지 않는 정규식이 앱을 붙잡지 못한다.
+        let start = Date.now
+        let slow = await call(router, session, "find", ["pattern": "^(a+)+$"])
+        #expect(slow.isError && Date.now.timeIntervalSince(start) < 10, "\(slow.text)")
+    }
 }
