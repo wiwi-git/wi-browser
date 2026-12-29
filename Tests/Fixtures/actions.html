@@ -1,0 +1,23 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>조작 테스트</title>
+<style>#sub{display:none} #menu:hover #sub{display:block} [role=button],section{width:200px;background:#ddd;margin:6px 0;padding:8px}</style>
+<body style="font:16px sans-serif;margin:16px">
+<div id="menu" role="button" aria-label="제품">제품<div id="sub"><a href="#k">키보드</a></div></div>
+<div id="card" role="button" draggable="true">카드</div>
+<section id="done"><button>완료함</button></section>
+<div id="knob" role="button">손잡이</div>
+<label>이름 <input id="name"></label> <label>배송 <select id="ship"><option>일반</option><option>새벽</option></select></label>
+<label><input type="checkbox" id="gift"> 선물 포장</label>
+<p>총액: 12,300원</p>
+<script>
+const $ = id => document.getElementById(id);
+const log = (what, event, value = '') => fetch('/log', { method: 'POST', body: JSON.stringify({ what, trusted: event.isTrusted, value }) });
+$('card').ondragstart = e => e.dataTransfer.setData('text/plain', '카드값');
+$('card').ondragend = e => log('dragend', e);
+$('done').ondragover = e => e.preventDefault();
+$('done').ondrop = e => { e.preventDefault(); log('drop', e, e.dataTransfer.getData('text/plain')); };
+let from = null;
+$('knob').onpointerdown = e => { from = e.clientX; $('knob').setPointerCapture(e.pointerId); };
+$('knob').onpointerup = e => { if (from !== null) log('slide', e, Math.round(e.clientX - from) > 50 ? '멀리' : '조금'); from = null; };
+$('card').oncontextmenu = e => { e.preventDefault(); log('menu', e, '사이트'); };
+$('knob').oncontextmenu = e => log('menu', e, '기본');
+</script></body></html>

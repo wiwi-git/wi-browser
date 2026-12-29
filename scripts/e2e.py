@@ -243,6 +243,8 @@ def tools(m, env, port):
     out, _ = m.call("scroll", direction="up")
     check("끝에 닿으면 알림", "더 움직일 수 없음" in out, out[:200])
 
+    actions(m, base)
+
     # 두 AI가 각자 탭에서 동시에 일한다.
     other, results = MCP(env), {}
     def work(name, mcp):
@@ -259,6 +261,33 @@ def tools(m, env, port):
     check("두 AI 동시 작업", results == {"하나": [True] * 4, "둘": [True] * 4}, results)
     after = desktop()
     check("맨 앞 앱 그대로", before[1] == after[1], f"{before} → {after}")
+
+
+def actions(m, base):
+    page, _ = m.call("navigate", url=base + "/actions.html")
+    out, _ = m.call("hover", ref=ref(page, "제품"))
+    check("마우스를 올려 메뉴 열기", "키보드" in out, out)
+    out, err = m.call("drag", ref=ref(page, "카드"), to_ref=ref(page, "완료함"))
+    drop = event("drop", "카드값")
+    check("끌어서 놓기", not err and drop.get("trusted") is True and bool(event("dragend")), (out, events[-3:]))
+    out, err = m.call("click", ref=ref(page, "카드"), button="right")
+    check("사이트가 만든 오른쪽 클릭 메뉴", event("menu", "사이트").get("trusted") is True, (out, events[-3:]))
+    start = time.time()
+    m.call("click", ref=ref(page, "손잡이"), button="right")
+    check("맥의 메뉴에 멈추지 않음", bool(event("menu", "기본")) and time.time() - start < 6, events[-3:])
+    out, err = m.call("fill_form", fields=[
+        {"ref": ref(page, "이름"), "value": "홍길동"}, {"ref": ref(page, "배송"), "value": "새벽"},
+        {"ref": ref(page, "선물 포장"), "value": True}])
+    check("폼 한 번에 채우기", not err and "홍길동" in out and '= "새벽"' in out and "선물 포장" in out, out)
+    out, err = m.call("fill_form", fields=[{"ref": ref(page, "이름")}])
+    check("값이 빠진 칸 알림", err, out)
+    out, _ = m.call("find", pattern="총액.*원|완료함")
+    check("정규식으로 찾기", "12,300원" in out and "2줄" in out and "손잡이" not in out, out)
+    out, _ = m.call("downloads", timeout=1)
+    check("받은 파일 목록", "받은 파일이 없습니다" in out, out)
+    m.call("navigate", url=base + "/tools.html")
+    out, _ = m.call("go", action="back")
+    check("뒤로 가기", "조작 테스트" in out, out)
 
 
 def red_center(jpeg):
