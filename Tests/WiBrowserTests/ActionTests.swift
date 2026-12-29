@@ -81,6 +81,8 @@ extension BrowserTests {
         let dropped = await call(router, session, "drag", ["ref": card, "to_ref": try ref(page, "완료함 자리")])
         #expect(dropped.text.contains("done 카드값 true"), "\(dropped.text)")
         #expect(dropped.text.contains("끝 "), "dragend가 온다: \(dropped.text)")
+        let selected = try await session.currentTab!.webView.callAsyncJavaScript("return getSelection().toString()", contentWorld: .page)
+        #expect(selected as? String == "", "지나간 글자를 선택하지 않는다")
         #expect(session.currentTab?.title == "", "끌어 놓기는 클릭이 아니다: \(session.currentTab?.title ?? "")")
         let trashed = try await call(router, session, "drag", answering: .deny, ["ref": card, "to_ref": try ref(page, "휴지통")])
         #expect(trashed.title.contains("삭제") && trashed.response.text.contains("denied"))

@@ -43,11 +43,14 @@ enum InputDriver {
         try await page.capturingDrag {
             try hover(at: start, with: permit)
             try send(.leftMouseDown, at: start, to: webView, count: 1)
-            for point in path where !Task.isCancelled {
+            // 조금만 움직여 보고, 페이지가 끌기를 시작했으면 그 뒤의 움직임은 보내지 않는다. 보내면 지나간 글자가 선택된다.
+            let nudge = min(6 / max(hypot(end.x - start.x, end.y - start.y), 1), 1)
+            let first = CGPoint(x: start.x + (end.x - start.x) * nudge, y: start.y + (end.y - start.y) * nudge)
+            for (index, point) in ([first] + path).enumerated() where !Task.isCancelled && !page.hasCapturedDrag {
                 try send(.leftMouseDragged, at: point, to: webView, count: 1)
-                try? await Task.sleep(for: .milliseconds(20))
+                try? await Task.sleep(for: .milliseconds(index == 0 ? 120 : 20))
             }
-            try? await Task.sleep(for: .milliseconds(150))
+            if !page.hasCapturedDrag { try? await Task.sleep(for: .milliseconds(150)) }
             // 페이지가 `draggable` 요소로 끌기를 시작했으면 놓는 일도 따로 알려야 한다.
             let views = path.map { local($0, in: webView) }
             if await page.dropCaptured(along: Task.isCancelled ? [local(start, in: webView)] : views) {

@@ -36,6 +36,8 @@ final class PageView: WKWebView {
         try await body()
     }
 
+    var hasCapturedDrag: Bool { capturedDrag != nil }
+
     /// 받아 둔 끌기를 `path`를 따라 옮겨 놓는다. 페이지가 시작한 끌기가 없으면 false.
     func dropCaptured(along path: [CGPoint]) async -> Bool {
         guard let pasteboard = capturedDrag, let window, let last = path.last else { return false }
