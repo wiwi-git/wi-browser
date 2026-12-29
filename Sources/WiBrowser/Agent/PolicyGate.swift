@@ -17,13 +17,13 @@ struct Authorization: InputPermit {
     /// 허가를 받은 뒤 요소가 바뀌었어도 그대로 해도 되는지. 위험하지 않은 변화만 넘어간다.
     @MainActor
     func covers(_ now: [Intent]) -> Bool {
-        Self.same(now, targets, act) || now.map(\.document) == targets.map(\.document) && Risk.of(now, act) == nil
+        !tab.page.isUnsafe && (Self.same(now, targets, act) || now.map(\.document) == targets.map(\.document) && Risk.of(now, act) == nil)
     }
 
     /// 끌던 것을 지금 그 자리에 놓아도 되는지. 끌기 시작하면 휴지통이 나타나는 페이지가 있다.
     @MainActor
     func coversDrop(on now: Intent) -> Bool {
-        guard let place = targets.last, now.document == place.document else { return false }
+        guard !tab.page.isUnsafe, let place = targets.last, now.document == place.document else { return false }
         guard let risk = Risk.drop(now) else { return true }
         // 사용자가 승인한 바로 그 자리다. 끄는 것에 가렸거나 "놓으면 삭제"처럼 글만 바뀌었을 수 있다.
         return Risk.drop(place) == risk && ([now.number] + now.under).contains(place.number)
@@ -61,6 +61,13 @@ final class PolicyGate {
         if session.admitted == false { throw ToolError("denied", "사용자가 이 AI의 연결을 허용하지 않았습니다. 사용자에게 알리세요.") }
     }
 
+    func checkRead(_ page: Page) throws {
+        try checkRead(page.host)
+        if page.isUnsafe {
+            throw ToolError("unsafe_site", "사기나 악성코드로 신고된 사이트라 읽거나 조작할 수 없습니다. 이 사이트를 다시 열지 말고 사용자에게 알리세요.")
+        }
+    }
+
     func checkRead(_ host: String) throws {
         if permissions.level(host) == .block { throw Self.blocked }
     }
@@ -70,6 +77,7 @@ final class PolicyGate {
         _ session: Session, _ tab: Tab, _ act: Risk.Act, _ read: () async throws -> [Intent]
     ) async throws -> Authorization {
         while true {
+            try checkRead(tab.page)
             let targets = try await read()
             let risk = Risk.of(targets, act)
             let top = tab.page.host
@@ -80,7 +88,7 @@ final class PolicyGate {
             }
             // 사이트만 허용받았으면, 기다리는 동안 버튼이 바뀌었을 수 있으니 처음부터 다시 본다.
             if risk == nil { continue }
-            guard tab.page.host == top, Authorization.same(try await read(), targets, act) else {
+            guard tab.page.host == top, !tab.page.isUnsafe, Authorization.same(try await read(), targets, act) else {
                 throw Self.changed
             }
             tab.ai?.lastApproval = .now
@@ -139,12 +147,13 @@ final class PolicyGate {
     func authorizeUpload(
         _ session: Session, _ tab: Tab, host: String, file: (url: URL, size: Int), _ read: () async throws -> Intent
     ) async throws -> Authorization {
+        try checkRead(tab.page)
         try checkRead(host)
         let target = try await read()
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
         let answer = try await ask(session, "\(session.label)이(가) \(host)에 파일을 올리려고 합니다", "\(file.url.path) (\(size))\n" + Self.describe([target], .click))
         if answer == .deny { throw ToolError("denied", "사용자가 파일 업로드를 허용하지 않았습니다. 다른 방법으로 시도하지 마세요.") }
-        guard Authorization.same([try await read()], [target], .click) else { throw Self.changed }
+        guard Authorization.same([try await read()], [target], .click), !tab.page.isUnsafe else { throw Self.changed }
         return Authorization(tab, .click, [target])
     }
 

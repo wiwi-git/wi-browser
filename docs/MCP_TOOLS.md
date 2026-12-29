@@ -91,6 +91,7 @@ AI 탭에서 생긴 일은 `!`로 시작하는 줄로 다음 결과에 싣는다
 | `unreachable` | 프레임 안을 확인할 수 없음 | 사용자에게 알린다 |
 | `denied` | 사용자나 규칙이 거절 | 중단하고 사용자에게 알린다 |
 | `timeout` | 시간 초과 | 상태를 다시 읽는다 |
+| `unsafe_site` | 사기나 악성코드로 신고된 사이트 | 다시 열지 말고 사용자에게 알린다 |
 | `load_failed` | 페이지를 열지 못함 | 주소를 확인하거나 알린다 |
 | `not_visible`, `disabled`, `not_editable`, `no_focus` | 지금은 조작할 수 없는 요소 | `snapshot`으로 상태를 확인한다 |
 | `not_changed` | 눌렀지만 체크 상태가 그대로임 | `snapshot`으로 확인한다 |

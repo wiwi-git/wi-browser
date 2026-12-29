@@ -6,6 +6,7 @@ enum ScrollTool: Tool {
     static func run(_ call: ToolCall) async throws -> ToolOutput {
         let tab = try call.tab()
         let (x, y) = try step(call.arguments)
+        try call.checkRead(tab)
         let result = try await PageReader.scroll(try call.optionalRef(), x: x, y: y, in: tab.page)
         let (after, settled) = try await PageReader.settle(tab.page, timeout: 4)
         tab.page.lastSnapshot = after

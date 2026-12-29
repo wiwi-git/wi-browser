@@ -19,8 +19,10 @@ struct Toolbar: View {
             HStack(spacing: 6) {
                 if tab?.profile == .ai {
                     Label("AI 프로필", systemImage: "sparkles").font(.caption).foregroundStyle(.purple)
-                } else if tab?.url?.scheme == "http" {
-                    Image(systemName: "lock.open").foregroundStyle(.orange).help("암호화되지 않은 연결")
+                }
+                if tab?.shownURL?.isUnencrypted == true {
+                    Label("주의: 암호화 안 됨", systemImage: "lock.open.fill").font(.caption).foregroundStyle(.orange).fixedSize()
+                        .help("주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요.")
                 }
                 TextField("검색 또는 주소 입력", text: $text)
                     .textFieldStyle(.plain)

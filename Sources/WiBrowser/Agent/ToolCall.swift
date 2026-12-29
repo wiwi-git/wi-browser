@@ -57,7 +57,7 @@ struct ToolCall {
 
     // MARK: 권한
 
-    func checkRead(_ tab: Tab) throws { try gate.checkRead(tab.page.host) }
+    func checkRead(_ tab: Tab) throws { try gate.checkRead(tab.page) }
 
     func authorize(_ tab: Tab, _ act: Risk.Act = .click, _ read: () async throws -> Intent) async throws -> Authorization {
         try await gate.authorize(session, tab, act) { [try await read()] }

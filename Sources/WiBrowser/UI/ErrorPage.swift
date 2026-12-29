@@ -36,3 +36,20 @@ struct ErrorPage: View {
         .background(.background)
     }
 }
+
+/// 사기나 악성코드로 신고된 사이트. WebKit의 경고는 돌아갈 곳이 없으면 그 사이트를 그대로 보여주므로 대신 덮는다.
+struct UnsafePage: View {
+    let page: Page
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "exclamationmark.octagon.fill").font(.system(size: 34)).foregroundStyle(.red)
+            Text("위험한 사이트로 신고되었습니다").font(.title2.bold())
+            Text("\(page.host)은(는) 비밀번호나 카드 정보를 빼내거나 악성 프로그램을 설치하게 할 수 있습니다. AI도 이 페이지를 읽거나 조작하지 못합니다.")
+            Button("안전한 페이지로 돌아가기") { page.leaveUnsafe() }.keyboardShortcut(.defaultAction)
+        }
+        .frame(maxWidth: 520, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+    }
+}

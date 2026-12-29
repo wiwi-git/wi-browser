@@ -11,6 +11,7 @@ enum WaitForTool: Tool {
         let seconds = min(max(call.arguments.number("timeout") ?? 10, 0.2), 30)
         let end = ContinuousClock.now + .seconds(seconds)
         while true {
+            try call.checkRead(tab)
             if let error = tab.loadError { throw ToolError("load_failed", error) }
             if await isMet(text: text, gone: gone, in: tab) { return try await call.changes(in: tab, since: tab.page.lastSnapshot) }
             guard ContinuousClock.now < end else {

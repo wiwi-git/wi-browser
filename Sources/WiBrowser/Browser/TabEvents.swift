@@ -50,11 +50,15 @@ extension TabEvents: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        tab(webView)?.clearError()
-        tab(webView)?.awaitsResponse = true
+        guard let tab = tab(webView) else { return }
+        tab.clearError()
+        tab.awaitsResponse = true
     }
 
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { tab(webView)?.awaitsResponse = false }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        tab(webView)?.awaitsResponse = false
+        tab(webView)?.page.didChangeDocument()
+    }
 
     func webView(
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
@@ -113,6 +117,10 @@ extension TabEvents: WKUIDelegate {
     ) -> WKWebView? {
         tab(webView).flatMap { store?.openPopup(from: $0, configuration) }?.webView
     }
+
+    /// WebKit이 사기 사이트 경고를 띄웠다. 공개된 알림이 없어 WebKit 내부의 이름을 쓴다.
+    @objc(_webViewDidShowSafeBrowsingWarning:)
+    func webViewDidShowSafeBrowsingWarning(_ webView: WKWebView) { tab(webView)?.page.markUnsafe() }
 
     func webViewDidClose(_ webView: WKWebView) {
         if let tab = tab(webView) { store?.close(tab) }

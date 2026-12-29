@@ -20,6 +20,12 @@ extension String {
 }
 
 extension URL {
+    /// 암호화하지 않아 중간에서 엿보거나 바꿀 수 있는 주소. 이 맥 안의 서버는 밖으로 나가지 않으므로 뺀다.
+    var isUnencrypted: Bool {
+        guard scheme?.lowercased() == "http", let host = host()?.lowercased() else { return false }
+        return !(["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) || host.hasSuffix(".localhost"))
+    }
+
     /// 기록해도 되는 주소. 웹 주소만 받고, 주소에 든 이름과 비밀번호는 뺀다.
     var recordable: URL? {
         guard ["http", "https"].contains(scheme?.lowercased()), host() != nil,

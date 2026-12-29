@@ -130,7 +130,9 @@ final class BrowserWindow: NSObject {
         if target?.isDescendant(of: tab.webView) == true { agents.pause(session, "사용자가 조작함") }
     }
 
-    @objc func back() { page?.goBack() }
+    @objc func back() {
+        if let tab = store.selected, tab.page.isUnsafe { tab.page.leaveUnsafe() } else { page?.goBack() }
+    }
     @objc func forward() { page?.goForward() }
     @objc func reload() {
         guard let tab = store.selected else { return }

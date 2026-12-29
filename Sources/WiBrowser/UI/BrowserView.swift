@@ -15,7 +15,9 @@ struct BrowserView: View {
                 Divider()
                 WebArea(view: browser.store.container)
                     .overlay {
-                        if let tab = browser.store.selected, let error = tab.loadError {
+                        if let tab = browser.store.selected, tab.page.isUnsafe {
+                            UnsafePage(page: tab.page).id(tab.id)
+                        } else if let tab = browser.store.selected, let error = tab.loadError {
                             ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
                         }
                     }
