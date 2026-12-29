@@ -27,6 +27,10 @@ struct BrowserView: View {
                     .overlay(alignment: .top) { RequestBars(browser: browser) }
                     .overlay(alignment: .top) { SuggestionList(suggestions: browser.suggestions, open: browser.go).padding(.horizontal, 40).padding(.top, 4) }
             }
+            if browser.translatorShown {
+                Divider()
+                TranslatorPanel(browser: browser).frame(width: 410)
+            }
             if browser.activityShown {
                 Divider()
                 ActivityPanel(browser: browser).frame(width: 270)
@@ -46,8 +50,8 @@ struct BrowserView: View {
     }
 }
 
-/// 웹뷰를 담는 뷰는 탭 저장소가 갖고 있고, 화면을 다시 그려도 바뀌지 않는다.
-private struct WebArea: NSViewRepresentable {
+/// 웹뷰를 담는 뷰는 탭 저장소나 번역기가 갖고 있고, 화면을 다시 그려도 바뀌지 않는다.
+struct WebArea: NSViewRepresentable {
     let view: NSView
     func makeNSView(context: Context) -> NSView { view }
     func updateNSView(_ view: NSView, context: Context) {}

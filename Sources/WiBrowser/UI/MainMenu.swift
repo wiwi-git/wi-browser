@@ -38,6 +38,7 @@ enum MainMenu {
             own("페이지에서 찾기", #selector(BrowserWindow.openFind), "f"),
             own("다음 찾기", #selector(BrowserWindow.findNext), "g"),
             own("이전 찾기", #selector(BrowserWindow.findPrevious), "g", shift: true),
+            own("고른 글 번역", #selector(BrowserWindow.translateSelection), "e", shift: true),
         ])
         add(menu, "보기", [
             own("뒤로", #selector(BrowserWindow.back), "["),
@@ -47,6 +48,7 @@ enum MainMenu {
             own("축소", #selector(BrowserWindow.zoomOut), "-"),
             own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
             own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
+            own("구글 번역", #selector(BrowserWindow.toggleTranslator), "l", shift: true),
             own("AI 활동", #selector(BrowserWindow.toggleActivity), "a", shift: true),
             own("AI 작업 기록…", #selector(BrowserWindow.openActivityHistory)),
             own("AI 모두 멈춤", #selector(BrowserWindow.pauseAll), "."),

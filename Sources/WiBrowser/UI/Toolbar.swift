@@ -53,6 +53,7 @@ struct Toolbar: View {
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
+            icon("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             icon("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
         // 사이드바를 접으면 창 버튼 자리를 비운다.

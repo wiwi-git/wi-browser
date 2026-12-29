@@ -15,7 +15,7 @@ final class TestServer: Sendable {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, _ in
                 let request = String(decoding: data ?? Data(), as: UTF8.self)
                 let path = String(request.split(separator: " ").dropFirst().first ?? "/")
-                var page = pages[path]
+                var page = pages[path] ?? pages[String(path.prefix { $0 != "?" })]
                 // /private는 kim:pass 로그인이 필요하다.
                 if path == "/private" {
                     page = request.contains("Basic a2ltOnBhc3M=") ? (html, "<title>로그인됨</title>") : nil

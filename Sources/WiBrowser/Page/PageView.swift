@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 
 /// AI 탭의 웹뷰. AI가 조작할 때 맥의 메뉴와 끌기가 사용자의 마우스를 붙잡지 않게 한다. 사용자의 조작은 그대로 둔다.
-final class PageView: WKWebView {
+final class PageView: UserMenuWebView {
     private var blocksMenu = false
     /// 마지막으로 왼쪽 단추를 누른 것이 AI인지.
     private var isPressedByAI = false

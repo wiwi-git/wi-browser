@@ -5,6 +5,8 @@ import WiProtocol
 enum Profile: String, Codable {
     case personal, ai
 
+    static let userAgentName = "Version/26.0 Safari/605.1.15"
+
     @MainActor
     func dataStore(_ paths: AppPaths) -> WKWebsiteDataStore {
         // 테스트는 메모리에만 두거나, 재실행을 시험할 때만 따로 정한 저장소를 쓴다.
@@ -31,7 +33,7 @@ enum Profile: String, Codable {
     func configuration(_ paths: AppPaths) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore(paths)
-        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        configuration.applicationNameForUserAgent = Self.userAgentName
         configuration.preferences.isElementFullscreenEnabled = true
         if self == .ai { configuration.preferences.inactiveSchedulingPolicy = .none }
         return configuration

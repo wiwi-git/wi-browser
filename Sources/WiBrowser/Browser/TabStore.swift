@@ -18,6 +18,8 @@ final class TabStore {
     @ObservationIgnored let certificates = CertificateExceptions()
     @ObservationIgnored let container = NSView()
     @ObservationIgnored var pickFiles = Dialogs.pickFiles
+    /// 사용자가 오른쪽 클릭 메뉴에서 번역을 골랐다.
+    @ObservationIgnored var translate: (String) -> Void = { _ in }
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var isRestored = false
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration]
@@ -85,14 +87,15 @@ final class TabStore {
 
     /// 보이지 않는 탭도 숨기지 않고 선택된 탭 뒤에 둔다. 그래야 WebKit이 멈추지 않고 입력을 받는다.
     private func attach(_ configuration: WKWebViewConfiguration, _ profile: Profile, _ rules: any TabRules) -> Tab {
-        let type = profile == .ai ? PageView.self : WKWebView.self
-        let webView = type.init(frame: container.bounds, configuration: configuration)
+        let webView = profile == .ai
+            ? PageView(frame: container.bounds, configuration: configuration) : UserMenuWebView(frame: container.bounds, configuration: configuration)
         let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self, weak webView] in
             self?.recordVisit(webView)
             self?.saveSoon()
             if let self, let tab = self.tab(for: webView) { self.extensions.didChange(tab) }
         }
         nextID += 1
+        webView.onTranslate = { [weak self] in self?.translate($0) }
         webView.autoresizingMask = [.width, .height]
         webView.navigationDelegate = events
         webView.uiDelegate = events

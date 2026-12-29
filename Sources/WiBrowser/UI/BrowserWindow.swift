@@ -20,11 +20,15 @@ final class BrowserWindow: NSObject {
     let hints = Hints()
     @ObservationIgnored let connections: Connections
     let security: SecurityUpdates
+    let translator: Translator
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
     private var isWide = true
+    /// 번역과 AI 활동을 함께 놓아도 페이지가 보이는 너비.
+    private var fitsBoth = true
     @ObservationIgnored private var monitor: Any?
-    var activityShown: Bool { isWide && (activityChoice ?? !agents.sessions.isEmpty) }
+    var translatorShown: Bool { isWide && translator.isShown }
+    var activityShown: Bool { isWide && (fitsBoth || !translator.isShown) && (activityChoice ?? !agents.sessions.isEmpty) }
     var findText = ""
     var findMissed = false
     /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
@@ -35,6 +39,7 @@ final class BrowserWindow: NSObject {
         self.agents = agents
         connections = Connections(paths: agents.store.paths)
         security = SecurityUpdates(paths: agents.store.paths)
+        translator = Translator(paths: agents.store.paths)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
@@ -53,7 +58,9 @@ final class BrowserWindow: NSObject {
         // 테스트와 개발용 실행이 사용자의 창 크기를 읽거나 바꾸지 않게 한다.
         if !store.paths.isTest { window.setFrameAutosaveName("main") }
         window.delegate = self
-        isWide = window.frame.width >= 860
+        measure()
+        translator.openElsewhere = { [weak self] in self?.store.open($0, select: true) }
+        store.translate = { [weak self] in self?.translate($0) }
         watchUserInput()
     }
 
@@ -99,7 +106,35 @@ final class BrowserWindow: NSObject {
     @objc func toggleActivity() {
         let show = !activityShown
         activityChoice = show
-        if show, !isWide { window.setContentSize(NSSize(width: 960, height: window.contentLayoutRect.height)) }
+        if show { widen() }
+        // 좁은 창에서는 하나만 보인다. 나중에 연 것을 보인다.
+        if show, !fitsBoth { translator.hide() }
+    }
+
+    @objc func toggleTranslator() {
+        if translatorShown { return translator.hide() }
+        widen()
+        translator.show()
+    }
+    @objc func translateSelection() {
+        guard let text = (page as? UserMenuWebView)?.selectedText else { return NSSound.beep() }
+        translate(text)
+    }
+    private func translate(_ text: String) {
+        widen()
+        translator.translate(text)
+    }
+    func openTranslatorInTab() {
+        store.open(translator.webView.url ?? translator.home, select: true)
+        translator.hide()
+    }
+
+    private func widen() {
+        if !isWide { window.setContentSize(NSSize(width: 960, height: window.contentLayoutRect.height)) }
+    }
+    private func measure() {
+        isWide = window.frame.width >= 860
+        fitsBoth = window.frame.width >= 1220
     }
     @objc func pauseAll() {
         for session in agents.sessions where session.connected { agents.pause(session, "일시정지") }
@@ -182,5 +217,5 @@ final class BrowserWindow: NSObject {
 }
 
 extension BrowserWindow: NSWindowDelegate {
-    func windowDidResize(_ notification: Notification) { isWide = window.frame.width >= 860 }
+    func windowDidResize(_ notification: Notification) { measure() }
 }
