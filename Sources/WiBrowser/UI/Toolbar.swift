@@ -8,13 +8,13 @@ struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon("sidebar.left", "사이드바 (⇧⌘S)") { browser.toggleSidebar() }
-            icon("chevron.left", "뒤로 (⌘[)", isEnabled: tab?.canGoBack == true) { browser.back() }
-            icon("chevron.right", "앞으로 (⌘])", isEnabled: tab?.canGoForward == true) { browser.forward() }
+            IconButton("sidebar.left", "사이드바 (⇧⌘S)") { browser.toggleSidebar() }
+            IconButton("chevron.left", "뒤로 (⌘[)", isEnabled: tab?.canGoBack == true) { browser.back() }
+            IconButton("chevron.right", "앞으로 (⌘])", isEnabled: tab?.canGoForward == true) { browser.forward() }
             if tab?.isLoading == true {
-                icon("xmark", "불러오기 중지") { browser.stop() }
+                IconButton("xmark", "불러오기 중지") { browser.stop() }
             } else {
-                icon("arrow.clockwise", "새로고침 (⌘R)") { browser.reload() }
+                IconButton("arrow.clockwise", "새로고침 (⌘R)") { browser.reload() }
             }
             HStack(spacing: 6) {
                 if tab?.profile == .ai {
@@ -47,17 +47,17 @@ struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
-            icon(
+            IconButton(
                 isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)", isEnabled: tab?.url?.recordable != nil
             ) { browser.toggleBookmark() }
             ExtensionsMenu(browser: browser)
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
-                icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
+                IconButton("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
-            icon("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
-            icon("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)", isEnabled: tab?.isBlank == false) { browser.readAloud() }
-            icon("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
-            icon("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
+            IconButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
+            IconButton("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)", isEnabled: tab?.isBlank == false) { browser.readAloud() }
+            IconButton("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
+            IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
         // 사이드바를 접으면 창 버튼 자리를 비운다.
         .padding(.leading, browser.showsSidebar ? 12 : 84)
@@ -79,13 +79,6 @@ struct Toolbar: View {
     private func suggest() {
         guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
         browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
-    }
-
-    private func icon(_ name: String, _ label: String, isEnabled: Bool = true, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).frame(width: 20, height: 20) }
-            .buttonStyle(.borderless).accessibilityLabel(label.withoutKeys)
-            // 누를 수 없을 때도 힌트가 뜨도록 힌트를 바깥에 둔다.
-            .disabled(!isEnabled).hint(label)
     }
 }
 

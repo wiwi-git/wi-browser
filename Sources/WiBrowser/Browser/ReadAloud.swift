@@ -15,19 +15,20 @@ final class ReadAloud {
         let range: NSRange
         let language: String
     }
-    private struct Settings: Codable { var speed: Double }
+    private struct Settings: Codable { var speed: SpeechSpeed }
 
     private(set) var state = State.idle
     private(set) var sentences: [Sentence] = []
     private(set) var index = 0
     /// 읽지 못한 이유.
     private(set) var problem: String?
-    private(set) var speed: Double
-    static let speeds = [0.9, 1, 1.3, 1.6, 2]
+    private(set) var speed: SpeechSpeed
 
     @ObservationIgnored var speech: any Speech = SystemSpeech()
     @ObservationIgnored private weak var webView: WKWebView?
     @ObservationIgnored private var token = ""
+    /// AI가 쓰는 탭은 스크롤하지 않는다. AI가 누르려던 자리가 움직인다.
+    @ObservationIgnored private var scrolls = true
     /// 기다리는 사이에 멈추거나 다른 문장으로 옮겼는지 가린다.
     @ObservationIgnored private var turn = 0
     /// 지금 문장이 목소리에 넘어가 있다. 아니면 이어 읽을 때 문장 처음부터 읽는다.
@@ -36,7 +37,7 @@ final class ReadAloud {
 
     init(paths: AppPaths) {
         file = PrivateFile(path: paths.readAloud, paths: paths)
-        speed = file.read()?.speed ?? 1
+        speed = file.read()?.speed ?? .normal
     }
 
     func start(_ tab: Tab) async {
@@ -44,11 +45,13 @@ final class ReadAloud {
         problem = nil
         guard !tab.isBlank, tab.loadError == nil, !tab.page.isUnsafe else { return problem = "읽을 페이지가 없습니다." }
         let mine = turn, webView = tab.webView
+        // 본문을 뽑는 사이에 탭을 닫거나 옮겨도 멈출 수 있게 먼저 정한다.
+        self.webView = webView
+        scrolls = tab.rules.belongsToUser
         let article = try? await ArticleScript.article(in: webView)
         guard mine == turn else { return }
         let found = article.map { Self.sentences($0.blocks, page: $0.language) } ?? []
-        guard let article, !found.isEmpty else { return problem = "이 페이지에서 읽을 본문을 찾지 못했습니다." }
-        self.webView = webView
+        guard let article, !found.isEmpty else { return stop(because: "이 페이지에서 읽을 본문을 찾지 못했습니다.") }
         token = article.token
         sentences = found
         read(found.firstIndex { $0.block >= article.start } ?? 0)
@@ -72,7 +75,7 @@ final class ReadAloud {
         read(index + step)
     }
 
-    func setSpeed(_ new: Double) {
+    func setSpeed(_ new: SpeechSpeed) {
         speed = new
         file.write(Settings(speed: new))
         // 읽던 문장부터 새 빠르기로 읽는다.
@@ -81,13 +84,17 @@ final class ReadAloud {
 
     func stop() {
         turn += 1
-        guard state != .idle else { return }
+        if state != .idle { speech.stop() }
         state = .idle
-        speech.stop()
         if let webView { ArticleScript.clear(in: webView) }
         webView = nil
         sentences = []
         index = 0
+    }
+
+    private func stop(because reason: String) {
+        stop()
+        problem = reason
     }
 
     /// 탭이 닫혔거나 다른 문서로 바뀌었다.
@@ -102,15 +109,19 @@ final class ReadAloud {
         state = .reading
         let mine = turn, sentence = sentences[next]
         Task {
-            guard let webView, await ArticleScript.mark(sentence.range, block: sentence.block, token: token, in: webView) else {
-                if mine == turn { stop() }
+            guard let webView, await ArticleScript.mark(sentence.range, block: sentence.block, token: token, scrolls: scrolls, in: webView) else {
+                if mine == turn { stop(because: "페이지의 내용이 바뀌어 읽기를 멈췄습니다.") }
                 return
             }
             guard mine == turn, state == .reading else { return }
             isSpeaking = true
             speech.speak(sentence.text, language: sentence.language, speed: speed) { [weak self] in
                 guard let self, mine == turn else { return }
-                if sentences.indices.contains(index + 1) { read(index + 1) } else { stop() }
+                guard sentences.indices.contains(index + 1) else { return stop() }
+                if state == .reading { return read(index + 1) }
+                // 문장이 끝나는 순간에 멈췄다. 이어 읽을 때 다음 문장부터 읽는다.
+                index += 1
+                isSpeaking = false
             }
         }
     }

@@ -79,5 +79,24 @@ extension BrowserTests {
         translator.home = server.url("/")
         translator.retry()
         await eventually("다시") { translator.loadError == nil && translator.webView.title == "번역기" && !translator.webView.isLoading }
+        // 번역하려던 글을 잃지 않고, 실패한 이동을 사용자가 고른 말로 여기지 않는다.
+        #expect(value("text", translator.webView.url) == "hello")
+        let mine = value("tl", translator.webView.url)
+        translator.translate("안녕하세요. 오늘은 날씨가 참 좋습니다.")
+        await eventually("한국어") { value("text", translator.webView.url)?.hasPrefix("안녕") == true && !translator.webView.isLoading }
+        translator.home = URL(string: "http://127.0.0.1:59999/")!
+        translator.translate("The weather is very nice today.")
+        await eventually("또 오류") { translator.loadError != nil }
+        translator.home = server.url("/")
+        translator.retry()
+        await eventually("영어") { value("text", translator.webView.url)?.hasPrefix("The") == true && !translator.webView.isLoading }
+        translator.translate("今日はとても天気がいいですね。")
+        await eventually("일본어") { value("text", translator.webView.url)?.hasPrefix("今日") == true && !translator.webView.isLoading }
+        #expect(value("tl", translator.webView.url) == mine)
+        // 새 탭으로 옮길 때 글은 빼 방문 기록에 남지 않게 한다.
+        browser.openTranslatorInTab()
+        await eventually("새 탭") { store.selected?.title == "번역기" && store.selected?.isLoading == false }
+        #expect(value("tl", store.selected?.url) == mine && value("text", store.selected?.url) == nil)
+        #expect(!store.history.visits.contains { $0.url.query()?.contains("text=") == true })
     }
 }

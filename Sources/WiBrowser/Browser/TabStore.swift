@@ -89,6 +89,12 @@ final class TabStore {
         tab.isUnseen = tab !== selected
         justOpened = tab
     }
+    /// 방문 기록과, 간 곳이 드러나는 확대 기록을 함께 지운다.
+    func clearHistory() {
+        history.removeAll()
+        siteZoom.removeAll()
+    }
+
     func dismissNotice() { justOpened = nil }
 
     /// 보이지 않는 탭도 숨기지 않고 선택된 탭 뒤에 둔다. 그래야 WebKit이 멈추지 않고 입력을 받는다.

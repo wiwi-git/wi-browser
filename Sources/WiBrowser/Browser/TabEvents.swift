@@ -111,6 +111,7 @@ extension TabEvents: WKNavigationDelegate {
         defer { tab.lastCrash = .now }
         // 바로 또 죽는 페이지를 끝없이 다시 열지 않는다.
         if let last = tab.lastCrash, Date.now.timeIntervalSince(last) < 30 {
+            tab.readerURL = nil
             tab.loadError = "이 페이지가 반복해서 중단되었습니다."
         } else {
             webView.reload()

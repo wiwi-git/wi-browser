@@ -16,9 +16,13 @@ final class Translator: NSObject {
     /// 처음 열 때 만든다.
     @ObservationIgnored private(set) lazy var webView = makeWebView()
     @ObservationIgnored private var isLoaded = false
-    /// 앱이 정한 옮길 말. 지금 주소의 것이 이와 다르면 사용자가 패널에서 고른 것이다.
-    @ObservationIgnored private var asked: String?
-    @ObservationIgnored private var chosen: String?
+    /// 마지막으로 번역하려던 글. 열지 못했을 때 다시 쓴다.
+    @ObservationIgnored private var lastText = ""
+    /// 지금 열린 화면에 앱이 정해 준 옮길 말. 주소의 것이 이와 다르면 사용자가 패널에서 고른 것이다.
+    @ObservationIgnored private var requestedTarget: String?
+    /// 여는 중인 주소의 옮길 말. 열린 뒤에야 `requestedTarget`이 된다.
+    @ObservationIgnored private var pendingTarget: String?
+    @ObservationIgnored private var userTarget: String?
     @ObservationIgnored var home = URL(string: "https://translate.google.com/")!
     /// 번역 밖으로 나가는 링크는 보통 탭에 연다.
     @ObservationIgnored var openElsewhere: (URL) -> Void = { _ in }
@@ -32,7 +36,7 @@ final class Translator: NSObject {
 
     func show() {
         isShown = true
-        if !isLoaded || loadError != nil { load("") }
+        if !isLoaded || loadError != nil { load(lastText) }
     }
     func hide() { isShown = false }
 
@@ -41,14 +45,23 @@ final class Translator: NSObject {
         load(text)
     }
 
-    func retry() { webView.url == nil ? load("") : load(Self.value("text", in: webView.url) ?? "") }
+    func retry() { load(lastText) }
+
+    /// 새 탭은 내 구글 로그인과 방문 기록에 이어지므로 글은 빼고 말의 짝만 옮긴다.
+    var addressWithoutText: URL {
+        guard let url = webView.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), url.host() == home.host() else { return home }
+        parts.queryItems = parts.queryItems?.filter { ["sl", "tl", "op"].contains($0.name) }
+        parts.fragment = nil
+        return parts.url ?? home
+    }
 
     private func load(_ text: String) {
         isLoaded = true
         loadError = nil
-        if let now = Self.value("tl", in: webView.url), now != asked { chosen = now }
-        let (url, isCut) = Self.address(home, text: text, chosen: chosen, mine: Locale.preferredLanguages.first ?? "ko")
-        asked = Self.value("tl", in: url)
+        lastText = text
+        if let now = Self.value("tl", in: webView.url), now != requestedTarget { userTarget = now }
+        let (url, isCut) = Self.address(home, text: text, chosen: userTarget, mine: Locale.preferredLanguages.first ?? "ko")
+        pendingTarget = Self.value("tl", in: url)
         self.isCut = isCut
         webView.load(URLRequest(url: url))
     }
@@ -120,11 +133,17 @@ extension Translator: WKNavigationDelegate, WKUIDelegate {
         return nil
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { requestedTarget = pendingTarget }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         let error = error as NSError
         // 앱이 스스로 막은 것(102)과 새 이동으로 취소된 것은 오류가 아니다.
         if error.code != NSURLErrorCancelled, !(error.domain == "WebKitErrorDomain" && error.code == 102) { loadError = error.localizedDescription }
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadError = "번역 화면이 중단되었습니다." }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // 패널에서 고쳐 쓴 글은 주소에 남아 있다.
+        lastText = Self.value("text", in: webView.url) ?? lastText
+        loadError = "번역 화면이 중단되었습니다."
+    }
 }

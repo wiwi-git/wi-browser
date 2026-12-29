@@ -46,10 +46,10 @@ struct LibraryView: View {
         .padding(20).frame(width: 640, height: 520)
         .onAppear { searching = true }
         .confirmationDialog("방문 기록을 모두 지울까요?", isPresented: $confirmsClear) {
-            Button("모두 지우기", role: .destructive) { store.history.removeAll() }
+            Button("모두 지우기", role: .destructive) { store.clearHistory() }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("되돌릴 수 없습니다. 북마크와 로그인 상태는 그대로 둡니다.")
+            Text("되돌릴 수 없습니다. 사이트마다 기억한 확대 배율도 지웁니다. 북마크와 로그인 상태는 그대로 둡니다.")
         }
     }
 

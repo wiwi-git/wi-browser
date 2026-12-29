@@ -113,9 +113,9 @@ final class BrowserWindow: NSObject {
 
     /// 읽고 있으면 멈추거나 이어 읽고, 아니면 보고 있는 페이지를 읽는다.
     @objc func readAloud() {
-        let reader = store.readAloud
-        if reader.state != .idle { return reader.toggle() }
-        if let tab = store.selected { Task { await reader.start(tab) } }
+        let readAloud = store.readAloud
+        if readAloud.state != .idle { return readAloud.toggle() }
+        if let tab = store.selected { Task { await readAloud.start(tab) } }
     }
     @objc func stopReading() { store.readAloud.stop() }
 
@@ -123,7 +123,7 @@ final class BrowserWindow: NSObject {
         guard let tab = store.selected else { return }
         // 읽던 문장은 바뀌는 화면에 없다.
         store.readAloud.stop(for: tab.webView)
-        if tab.readerURL != nil {
+        if store.reader.isOn(tab) {
             store.reader.close(tab)
             return Announcer.say("원래 페이지")
         }
@@ -153,7 +153,7 @@ final class BrowserWindow: NSObject {
         translator.translate(text)
     }
     func openTranslatorInTab() {
-        store.open(translator.webView.url ?? translator.home, select: true)
+        store.open(translator.addressWithoutText, select: true)
         translator.hide()
     }
 
@@ -219,12 +219,13 @@ final class BrowserWindow: NSObject {
     /// 본문을 크게 보는 동안에는 그 글자 크기를 바꾼다. nil이면 처음 크기로 돌린다.
     private func zoom(_ step: Int?) {
         guard let tab = store.selected else { return }
-        if tab.readerURL != nil {
+        if tab.showsReader {
             let reader = store.reader
             if let step { reader.resize(step, in: store.tabs) } else { reader.change(.init(theme: reader.style.theme), in: store.tabs) }
             return Announcer.say("글자 크기 \(Int(reader.style.size))")
         }
-        store.siteZoom.set(step.map { tab.webView.pageZoom * pow(1.1, Double($0)) } ?? 1, in: tab, of: store.tabs)
+        store.siteZoom.step(step, in: tab, of: store.tabs)
+        store.reader.refresh(store.tabs)
         Announcer.say("확대 \(Int((tab.webView.pageZoom * 100).rounded()))%")
     }
     @objc func nextTab() { step(1) }

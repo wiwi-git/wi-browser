@@ -32,8 +32,12 @@ final class Reader {
 
     static let sizes = [20.0, 24, 28, 34, 40, 48, 58, 70]
     private(set) var style: Style
+    enum Problem { case notUserTab, noPage, noArticle }
     /// 열지 못한 이유.
-    private(set) var problem: String?
+    private(set) var problem: Problem?
+    /// 여는 중인 탭과 그 차례.
+    @ObservationIgnored private var opening: [Int: Int] = [:]
+    @ObservationIgnored private var turn = 0
     @ObservationIgnored private let file: PrivateFile<Style>
 
     init(paths: AppPaths) {
@@ -44,23 +48,39 @@ final class Reader {
     func open(_ tab: Tab) async {
         problem = nil
         // AI가 쓰는 탭을 덮으면 AI가 페이지 대신 이 화면을 누른다.
-        guard tab.rules.belongsToUser else { return problem = "AI가 쓰는 탭에서는 켤 수 없습니다." }
-        guard !tab.isBlank, tab.loadError == nil, !tab.page.isUnsafe, let url = tab.webView.url else { return problem = "크게 볼 페이지가 없습니다." }
-        guard await ReaderScript.open(look, in: tab.webView) else { return problem = "이 페이지에서 본문을 찾지 못했습니다. 대신 ⌘+로 확대해 보세요." }
+        guard tab.rules.belongsToUser else { return problem = .notUserTab }
+        guard !tab.isBlank, tab.loadError == nil, !tab.page.isUnsafe, let url = tab.webView.url else { return problem = .noPage }
+        turn += 1
+        let mine = turn
+        opening[tab.id] = mine
+        let isOpen = await ReaderScript.open(look, in: tab.webView)
+        // 여는 사이에 껐다. 다시 켰으면 그쪽이 맡는다.
+        guard opening[tab.id] == mine else { return }
+        opening[tab.id] = nil
+        guard isOpen else { return problem = .noArticle }
         // 만드는 사이에 다른 문서로 갔으면 덮은 것도 함께 사라졌다.
         guard tab.webView.url == url else { return close(tab) }
         tab.readerURL = url
     }
 
+    func isOn(_ tab: Tab) -> Bool { tab.readerURL != nil || opening[tab.id] != nil }
+
     func close(_ tab: Tab) {
+        opening[tab.id] = nil
         tab.readerURL = nil
         ReaderScript.close(in: tab.webView)
     }
 
     /// 문서를 새로 열지 않고 주소만 바꾸는 사이트에서 앞의 글이 남지 않게 한다.
     func follow(_ tab: Tab) {
-        func document(_ url: URL?) -> Substring? { url?.absoluteString.prefix { $0 != "#" } }
-        if let shown = tab.readerURL, document(shown) != document(tab.webView.url) { close(tab) }
+        if let shown = tab.readerURL, Self.document(shown) != Self.document(tab.webView.url) { close(tab) }
+    }
+
+    /// `#` 뒤는 같은 글 안의 자리다. 다만 `#/`와 `#!`는 화면을 가리키는 데 쓰는 사이트가 있다.
+    private static func document(_ url: URL?) -> String? {
+        guard let url else { return nil }
+        let fragment = url.fragment() ?? ""
+        return fragment.hasPrefix("/") || fragment.hasPrefix("!") ? url.absoluteString : String(url.absoluteString.prefix { $0 != "#" })
     }
 
     func canResize(_ step: Int) -> Bool { Self.sizes.indices.contains(index + step) }
@@ -70,6 +90,10 @@ final class Reader {
     func change(_ new: Style, in tabs: [Tab]) {
         style = new
         file.write(new)
+        refresh(tabs)
+    }
+    /// 글자 크기는 페이지의 배율을 빼고 정하므로 배율이 바뀌면 다시 맞춘다.
+    func refresh(_ tabs: [Tab]) {
         for tab in tabs where tab.readerURL != nil { ReaderScript.apply(look, in: tab.webView) }
     }
     func dismissProblem() { problem = nil }

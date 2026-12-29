@@ -9,10 +9,10 @@ import WiProtocol
 /// 소리를 내지 않고, 읽으라고 받은 것만 적어 둔다.
 @MainActor
 private final class SilentSpeech: Speech {
-    var spoken: [(text: String, language: String, speed: Double)] = []
+    var spoken: [(text: String, language: String, speed: SpeechSpeed)] = []
     var isPaused = false
     private var done: (@MainActor () -> Void)?
-    func speak(_ text: String, language: String, speed: Double, done: @escaping @MainActor () -> Void) {
+    func speak(_ text: String, language: String, speed: SpeechSpeed, done: @escaping @MainActor () -> Void) {
         spoken.append((text, language, speed))
         self.done = done
         isPaused = false
@@ -59,10 +59,10 @@ extension BrowserTests {
         reader.toggle()
         #expect(!speech.isPaused && speech.spoken.count == 3)
         reader.toggle()
-        reader.setSpeed(1.6)
+        reader.setSpeed(.faster)
         reader.toggle()
-        await eventually("새 빠르기") { speech.spoken.last?.speed == 1.6 }
-        #expect(ReadAloud(paths: paths).speed == 1.6)
+        await eventually("새 빠르기") { speech.spoken.last?.speed == .faster }
+        #expect(ReadAloud(paths: paths).speed == .faster)
         // 다른 문서로 가면 멈춘다.
         tab.webView.load(URLRequest(url: server.url("/b")))
         await eventually("멈춤") { reader.state == .idle }
@@ -73,11 +73,11 @@ extension BrowserTests {
         let speech = SystemSpeech()
         speech.volume = 0
         var ended: [String] = []
-        speech.speak("오래 걸리는 긴 문장을 읽다가 도중에 다른 문장으로 넘어갑니다.", language: "ko", speed: 1) { ended.append("긴 문장") }
+        speech.speak("오래 걸리는 긴 문장을 읽다가 도중에 다른 문장으로 넘어갑니다.", language: "ko", speed: .normal) { ended.append("긴 문장") }
         try await Task.sleep(for: .seconds(0.3))
-        speech.speak("네", language: "ko", speed: 2) { ended.append("네") }
+        speech.speak("네", language: "ko", speed: .fastest) { ended.append("네") }
         await eventually("끝") { !ended.isEmpty }
-        speech.speak("Hello there", language: "en", speed: 1) { ended.append("멈춤") }
+        speech.speak("Hello there", language: "en", speed: .normal) { ended.append("멈춤") }
         speech.stop()
         try await Task.sleep(for: .seconds(0.5))
         #expect(ended == ["네"])
@@ -114,5 +114,50 @@ extension BrowserTests {
         if let id = agents.approvals.pending.first?.id { agents.approvals.answer(id, .deny) }
         _ = await answer.value
         #expect("새로고침 (⌘R)".withoutKeys == "새로고침" && "AI 활동".withoutKeys == "AI 활동")
+    }
+
+    @Test func 줄바꿈으로_나눈_글을_붙여_읽지_않는다() async throws {
+        let server = try await TestServer(["/a": (html, "<!doctype html><title>글</title><article>첫째 줄이다<br>둘째 줄이다.<br><br>셋째 문단은 소스에서만\n줄을 바꿨다. <b>끝</b>이다.</article>")])
+        let tab = store.selected!
+        tab.webView.load(URLRequest(url: server.url("/a")))
+        await eventually("페이지") { tab.title == "글" && !tab.isLoading }
+        let article = try await ArticleScript.article(in: tab.webView), sentences = ReadAloud.sentences(article.blocks, page: "ko")
+        #expect(sentences.map(\.text).joined(separator: "|").replacing("|둘째", with: " 둘째") == "첫째 줄이다 둘째 줄이다.|셋째 문단은 소스에서만 줄을 바꿨다.|끝이다.")
+        let last = sentences.last!
+        #expect(await ArticleScript.mark(last.range, block: last.block, token: article.token, in: tab.webView))
+        #expect(try await tab.webView.callAsyncJavaScript("return [...CSS.highlights.get('wi-reading')].map(String).join('').trim()", contentWorld: .page) as? String == "끝이다.")
+    }
+
+    @Test func 읽을_준비를_하는_사이에_탭을_닫거나_못_읽으면_흔적을_남기지_않는다() async throws {
+        let server = try await TestServer(["/a": (html, Self.page), "/empty": (html, "<!doctype html><title>빈</title><p>***</p>")])
+        let tab = store.selected!, reader = store.readAloud, speech = SilentSpeech()
+        reader.speech = speech
+        func left() async throws -> String? { try await tab.webView.callAsyncJavaScript("return typeof globalThis.__read", contentWorld: ArticleScript.world) as? String }
+        tab.webView.load(URLRequest(url: server.url("/empty")))
+        await eventually("빈 페이지") { tab.title == "빈" && !tab.isLoading }
+        await reader.start(tab)
+        #expect(reader.problem != nil && reader.state == .idle)
+        #expect(try await left() == "undefined")
+        tab.webView.load(URLRequest(url: server.url("/a")))
+        await eventually("페이지") { tab.title == "글" && !tab.isLoading }
+        async let started: Void = reader.start(tab)
+        await Task.yield()
+        reader.stop(for: tab.webView)
+        await started
+        #expect(try await left() == "undefined")
+        #expect(reader.state == .idle && speech.spoken.isEmpty)
+        // 문장이 끝나는 순간에 멈추면 이어 읽을 때 다음 문장부터 읽는다.
+        await reader.start(tab)
+        await eventually("첫 문장") { speech.spoken.count == 1 }
+        reader.toggle()
+        speech.finish()
+        #expect(reader.state == .paused && reader.index == 1)
+        reader.toggle()
+        await eventually("다음 문장") { speech.spoken.count == 2 }
+        // 페이지가 본문을 지우면 까닭을 알린다.
+        _ = try await tab.webView.callAsyncJavaScript("document.querySelector('main').remove()", contentWorld: .page)
+        speech.finish()
+        await eventually("멈춤") { reader.state == .idle }
+        #expect(reader.problem?.contains("바뀌어") == true)
     }
 }

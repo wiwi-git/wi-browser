@@ -1,10 +1,26 @@
 import AVFoundation
 
+/// 고를 수 있는 빠르기. 값은 보통 빠르기의 몇 배인지다.
+enum SpeechSpeed: Double, Codable, CaseIterable {
+    case slow = 0.9, normal = 1, fast = 1.3, faster = 1.6, fastest = 2
+
+    /// `rate`는 빠르기에 비례하지 않는다. 같은 문장을 만들어 길이를 재서 정했다.
+    var rate: Float {
+        switch self {
+        case .slow: 0.4
+        case .normal: 0.5
+        case .fast: 0.55
+        case .faster: 0.6
+        case .fastest: 0.68
+        }
+    }
+}
+
 /// 글을 소리로 읽는다. 시험에서는 소리를 내지 않는 것으로 바꿔 끼운다.
 @MainActor
 protocol Speech: AnyObject {
     /// 끝까지 읽었을 때만 `done`을 부른다.
-    func speak(_ text: String, language: String, speed: Double, done: @escaping @MainActor () -> Void)
+    func speak(_ text: String, language: String, speed: SpeechSpeed, done: @escaping @MainActor () -> Void)
     func pause()
     func resume()
     func stop()
@@ -22,12 +38,12 @@ final class SystemSpeech: NSObject, Speech, AVSpeechSynthesizerDelegate {
     }()
     private var current: (id: ObjectIdentifier, done: @MainActor () -> Void)?
 
-    func speak(_ text: String, language: String, speed: Double, done: @escaping @MainActor () -> Void) {
+    func speak(_ text: String, language: String, speed: SpeechSpeed, done: @escaping @MainActor () -> Void) {
         stop()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice(language)
         utterance.volume = volume
-        utterance.rate = Self.rate(speed)
+        utterance.rate = speed.rate
         current = (ObjectIdentifier(utterance), done)
         synthesizer.speak(utterance)
     }
@@ -45,17 +61,6 @@ final class SystemSpeech: NSObject, Speech, AVSpeechSynthesizerDelegate {
             guard let current = self.current, current.id == id else { return }
             self.current = nil
             current.done()
-        }
-    }
-
-    /// `rate`는 빠르기에 비례하지 않는다. 같은 문장을 만들어 길이를 재서 정했다.
-    static func rate(_ speed: Double) -> Float {
-        switch speed {
-        case ..<1: 0.4
-        case ..<1.3: 0.5
-        case ..<1.6: 0.55
-        case ..<2: 0.6
-        default: 0.68
         }
     }
 

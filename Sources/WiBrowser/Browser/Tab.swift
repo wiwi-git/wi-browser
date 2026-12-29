@@ -27,6 +27,8 @@ final class Tab: Identifiable {
     var isUnseen = false
     /// 본문을 크게 보고 있으면 그 글의 주소.
     var readerURL: URL?
+    /// 오류 화면이 덮고 있으면 크게 보는 화면은 보이지 않는다.
+    var showsReader: Bool { readerURL != nil && loadError == nil && !page.isUnsafe }
     var loadError: String? {
         get { page.loadError }
         set { page.loadError = newValue }

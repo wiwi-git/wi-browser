@@ -6,26 +6,29 @@ struct ReaderBar: View {
     private var reader: Reader { browser.store.reader }
 
     var body: some View {
-        if browser.store.selected?.readerURL != nil {
+        if browser.store.selected?.showsReader == true {
             HStack(spacing: 14) {
-                button("textformat.size.smaller", "글자 작게 (⌘-)") { browser.zoomOut() }.disabled(!reader.canResize(-1))
-                button("textformat.size.larger", "글자 크게 (⌘+)") { browser.zoomIn() }.disabled(!reader.canResize(1))
+                IconButton("textformat.size.smaller", "글자 작게 (⌘-)", size: 26, isEnabled: reader.canResize(-1)) { browser.zoomOut() }
+                IconButton("textformat.size.larger", "글자 크게 (⌘+)", size: 26, isEnabled: reader.canResize(1)) { browser.zoomIn() }
                 Picker("색", selection: Binding(get: { reader.style.theme }, set: { browser.setReaderTheme($0) })) {
                     ForEach(Reader.Theme.allCases) { Text($0.label).tag($0) }
                 }.labelsHidden().fixedSize().accessibilityLabel("바탕과 글자의 색")
                 if browser.store.readAloud.state == .idle {
-                    button("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)") { browser.readAloud() }
+                    IconButton("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)", size: 26) { browser.readAloud() }
                 }
-                button("xmark", "원래 페이지로 (⇧⌘B)") { browser.toggleReader() }
+                IconButton("xmark", "원래 페이지로 (⇧⌘B)", size: 26) { browser.toggleReader() }
             }
             .modifier(FloatingBar())
         } else if let problem = reader.problem {
-            ProblemBar(text: problem, dismiss: reader.dismissProblem)
+            ProblemBar(text: Self.text(problem), dismiss: reader.dismissProblem)
         }
     }
 
-    private func button(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.title3).frame(width: 26, height: 26) }
-            .buttonStyle(.borderless).accessibilityLabel(label.withoutKeys).hint(label)
+    private static func text(_ problem: Reader.Problem) -> String {
+        switch problem {
+        case .notUserTab: "AI가 쓰는 탭에서는 켤 수 없습니다."
+        case .noPage: "크게 볼 페이지가 없습니다."
+        case .noArticle: "이 페이지에서 본문을 찾지 못했습니다. 대신 ⌘+로 확대해 보세요."
+        }
     }
 }
