@@ -25,6 +25,12 @@ scripts/release.sh --install
 
 ## 개발
 
+`WiBrowser.xcodeproj`를 Xcode로 열고 **⌘R**로 실행한다. 처음 한 번은 Signing & Capabilities에서 자기 팀을 고른다. 이때는 탭, 로그인, 권한, 다운로드를 `build/xcode`에 따로 두므로, 설치한 앱을 쓰면서 함께 띄울 수 있다. AI 앱 설정도 건드리지 않는다.
+
+다른 사람에게 나눠 줄 앱은 Product → Archive로 만든다. 공증에는 Developer ID 인증서가 필요하고, Xcode가 만들어 준다.
+
+명령줄로 만들 때:
+
 ```bash
 scripts/bundle.sh && open -g build/WiBrowser.app
 ```
@@ -41,3 +47,7 @@ scripts/bundle.sh && open -g build/WiBrowser.app
 | [ADR](docs/adr/) | 주요 결정과 이유 |
 | [조사 기록](docs/research/2026-12-29-ai-browsers.md) | 기존 오픈소스 비교와 실측 |
 | [AGENTS](AGENTS.md) | AI 개발자용 작업 지침 |
+
+## 라이선스
+
+[MIT](LICENSE)

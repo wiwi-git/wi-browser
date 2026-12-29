@@ -15,25 +15,16 @@ fi
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/WiBrowser" "$bin/wi-mcp" "$app/Contents/MacOS/"
-version="0.1.0"
-build="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
-cat > "$app/Contents/Info.plist" <<P
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>dev.wi.browser</string>
-<key>CFBundleName</key><string>wi-browser</string>
-<key>CFBundleExecutable</key><string>WiBrowser</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>$build</string>
-<key>LSMinimumSystemVersion</key><string>26.0</string>
-<key>NSCameraUsageDescription</key><string>웹사이트의 영상 통화에 카메라를 씁니다.</string>
-<key>NSMicrophoneUsageDescription</key><string>웹사이트의 통화에 마이크를 씁니다.</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
-</dict></plist>
-P
+# 번들 ID, 버전, Info.plist는 Xcode 프로젝트와 함께 쓴다.
+setting() { sed -n "s/.*$1 = \([^;]*\);.*/\1/p" WiBrowser.xcodeproj/project.pbxproj | tr -d '"' | grep -v 'wi-mcp$' | head -1; }
+sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$(setting PRODUCT_BUNDLE_IDENTIFIER)/" \
+  -e "s/\$(MARKETING_VERSION)/$(setting MARKETING_VERSION)/" \
+  -e "s/\$(CURRENT_PROJECT_VERSION)/$(git rev-list --count HEAD 2>/dev/null || echo 1)/" \
+  scripts/Info.plist > "$app/Contents/Info.plist"
+if grep -q '\$(' "$app/Contents/Info.plist"; then
+  echo "Info.plist에 채우지 못한 값이 있습니다." >&2
+  exit 1
+fi
 sign="${WI_SIGN:--}"
 if [ "$sign" = "-" ]; then
   codesign --force --sign - "$app/Contents/MacOS/wi-mcp"

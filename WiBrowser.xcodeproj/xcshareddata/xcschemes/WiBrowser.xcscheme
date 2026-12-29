@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2700" version="1.7">
+   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B000000000000000000060" BuildableName="WiBrowser.app" BlueprintName="WiBrowser" ReferencedContainer="container:WiBrowser.xcodeproj"/></BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="YES" debugDocumentVersioning="YES">
+      <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B000000000000000000060" BuildableName="WiBrowser.app" BlueprintName="WiBrowser" ReferencedContainer="container:WiBrowser.xcodeproj"/></BuildableProductRunnable>
+      <EnvironmentVariables>
+         <EnvironmentVariable key="WI_BROWSER_TEST_DIR" value="$(SRCROOT)/build/xcode" isEnabled="YES"/>
+         <EnvironmentVariable key="WI_BROWSER_TEST_STORE" value="3F0C9A52-7B1D-4C86-A0E4-52D18B6F7E90" isEnabled="YES"/>
+      </EnvironmentVariables>
+   </LaunchAction>
+   <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" debugDocumentVersioning="YES">
+      <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B000000000000000000060" BuildableName="WiBrowser.app" BlueprintName="WiBrowser" ReferencedContainer="container:WiBrowser.xcodeproj"/></BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction buildConfiguration="Debug"/>
+   <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>

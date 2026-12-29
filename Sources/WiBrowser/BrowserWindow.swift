@@ -41,7 +41,8 @@ final class BrowserWindow: NSObject {
         host.safeAreaRegions = []
         window.contentView = host
         window.center()
-        window.setFrameAutosaveName("main")
+        // 테스트와 개발용 실행이 사용자의 창 크기를 읽거나 바꾸지 않게 한다.
+        if !store.paths.isTest { window.setFrameAutosaveName("main") }
         window.delegate = self
         isWide = window.frame.width >= 860
         watchUserInput()

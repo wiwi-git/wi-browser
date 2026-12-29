@@ -37,7 +37,8 @@ if pgrep -f "$target/Contents/MacOS/WiBrowser" >/dev/null; then
 fi
 if [ -e "$target" ]; then
   id="$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null || true)"
-  if [ "$id" != "dev.wi.browser" ]; then
+  # dev.wi.browser는 처음에 쓰던 ID다.
+  if [ "$id" != "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" ] && [ "$id" != "dev.wi.browser" ]; then
     echo "이름이 같은 다른 앱이 있어 바꾸지 않았습니다: $target" >&2
     exit 1
   fi

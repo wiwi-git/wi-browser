@@ -9,7 +9,7 @@
 --exit는 다른 WebKit 앱의 프로세스와 섞이지 않게 혼자 돌린다.
 사용자가 쓰는 앱과 부딪히지 않도록 별도 폴더와 임시 프로필을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
 """
-import base64, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
+import base64, http.server, json, os, plistlib, re, shutil, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -385,7 +385,8 @@ def restart():
         check("재실행 후 로그인 쿠키 유지", "login=kept" in out[0], out)
     finally:
         # 이 시험을 위해 만든 저장소만 지운다.
-        shutil.rmtree(Path.home() / "Library/WebKit/dev.wi.browser/WebsiteDataStore" / store, ignore_errors=True)
+        bundle = plistlib.loads((APP.parent / "Info.plist").read_bytes())["CFBundleIdentifier"]
+        shutil.rmtree(Path.home() / "Library/WebKit" / bundle / "WebsiteDataStore" / store, ignore_errors=True)
 
 
 def main():
