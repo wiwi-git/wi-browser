@@ -149,12 +149,19 @@ struct ToolCall {
         try await perform(on: tab) { try InputDriver.press(key, with: permit) }
     }
 
-    /// 칸의 글을 바꾼다. 글을 쓸 수 있는 칸인지는 부르기 전에 확인한다.
+    /// 칸의 글을 바꾼다. 글을 쓸 수 있는 칸인지는 부르기 전에 `checkWritable`로 확인한다.
     func write(_ text: String, into ref: ElementRef, append: Bool = false, in tab: Tab) async throws {
         let permit = try await authorize(tab) { try await PageReader.intent(of: ref, in: tab.page) }
         try await perform(on: tab) {
             try await focus(ref, with: permit)
             try InputDriver.insert(text, replacing: !append, with: permit)
+        }
+    }
+
+    /// 글을 쓸 수 있는 칸인지 본다. 읽기 전용 칸은 선택은 되지만 글이 들어가지 않는다.
+    func checkWritable(_ spot: PageReader.Spot) throws {
+        guard spot.editable == true, spot.disabled != true, spot.readonly != true else {
+            throw ToolError("not_editable", "글을 입력할 수 있는 칸이 아닙니다. 읽기 전용이면 옆의 버튼이나 달력으로 바꾸세요.")
         }
     }
 

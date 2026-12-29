@@ -105,7 +105,7 @@ extension BrowserTests {
             <label>배송 <select id=s><option>일반<option>새벽</select></label>
             <label><input type=checkbox id=a> 선물 포장</label><label><input type=checkbox id=b checked> 문자 알림</label>
             <label><input type=radio name=r id=r1 checked> 카드</label><label><input type=radio name=r id=r2> 이체</label>
-            <label>비밀번호 <input type=password id=p></label><button>주문</button></form>
+            <label>고정 <input readonly value=어제></label><label>비밀번호 <input type=password id=p></label><button>주문</button></form>
             """, session)
         func field(_ name: String, _ value: String) throws -> ToolArguments.Field { .init(ref: try ref(page, name), value: value) }
         let state = "return [n.value, m.value, s.value, a.checked, b.checked, r2.checked, p.value].join('|')"
@@ -126,7 +126,15 @@ extension BrowserTests {
         #expect(session.entries.last?.detail == "6칸", "기록에 채운 글을 남기지 않는다")
 
         let stuck = await call(router, session, "fill_form", ["fields": [try field("이름", "김철수"), try field("배송", "없는 것")]])
-        #expect(stuck.text.contains("no_option") && stuck.text.contains("앞의 1칸"), "\(stuck.text)")
+        #expect(stuck.text.contains("no_option") && stuck.text.contains("아무 칸도"), "\(stuck.text)")
+        let fixed = await call(router, session, "fill_form", ["fields": [try field("이름", "김철수"), try field("고정", "오늘")]])
+        #expect(fixed.text.contains("not_editable"), "\(fixed.text)")
+        let missing = await call(
+            router, session, "fill_form", ["fields": [ToolArguments.Field(ref: try ref(page, "이름"), value: nil)]])
+        #expect(missing.text.contains("bad_arguments") && missing.text.contains("value가 없습니다"), "\(missing.text)")
+        #expect(try await now().hasPrefix("홍길동|"), "문제가 있으면 하나도 바꾸지 않는다")
+        let typed = await call(router, session, "type", ["ref": try ref(page, "고정"), "text": "오늘"])
+        #expect(typed.text.contains("not_editable"), "\(typed.text)")
     }
 
     @Test func 정규식으로_필요한_줄만_찾는다() async throws {
@@ -145,10 +153,13 @@ extension BrowserTests {
         #expect(needle.text.contains("바늘") && needle.text.count < 600)
         #expect(await call(router, session, "find", ["pattern": "없는 글"]).text.contains("찾은 곳 없음"))
         #expect(await call(router, session, "find", ["pattern": "("]).text.contains("bad_arguments"))
+        // 앱이 붙인 번호와 역할은 찾지 않는다.
+        #expect(await call(router, session, "find", ["pattern": "^결과 보기$"]).text.contains("1줄"))
+        #expect(await call(router, session, "find", ["pattern": "버튼"]).text.contains("찾은 곳 없음"))
         // 끝나지 않는 정규식이 앱을 붙잡지 못한다.
         let start = Date.now
         let slow = await call(router, session, "find", ["pattern": "^(a+)+$"])
-        #expect(slow.isError && Date.now.timeIntervalSince(start) < 10, "\(slow.text)")
+        #expect(slow.text.contains("timeout") && Date.now.timeIntervalSince(start) < 10, "\(slow.text)")
     }
 
     @Test func 다운로드가_끝나면_경로를_받는다() async throws {
@@ -192,5 +203,20 @@ extension BrowserTests {
             let got = try await session.currentTab!.webView.callAsyncJavaScript("return o.textContent", contentWorld: .page) as? String
             #expect(got == result)
         }
+    }
+
+    @Test func 아직_바뀌는_페이지에서_찾으면_알린다() async throws {
+        let session = trusted(7)
+        let (router, _, _) = try await open("""
+            <p>총액 1원</p><p id=t></p><script>
+            // 가려진 창에서는 타이머가 느려지므로 메시지로 계속 바꾼다.
+            const { port1, port2 } = new MessageChannel();
+            port1.onmessage = () => { t.textContent = '시각 ' + Math.floor(performance.now() / 60); port2.postMessage(0); };
+            addEventListener('start', () => port2.postMessage(0));</script>
+            """, session)
+        _ = try await script(session, "dispatchEvent(new Event('start'))")
+        let found = await call(router, session, "find", ["pattern": "총액"])
+        browser.store.close(try #require(session.currentTab))
+        #expect(found.text.contains("1줄") && found.text.contains("loading: true"), "\(found.text)")
     }
 }

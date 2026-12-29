@@ -280,7 +280,7 @@ def actions(m, base):
         {"ref": ref(page, "선물 포장"), "value": True}])
     check("폼 한 번에 채우기", not err and "홍길동" in out and '= "새벽"' in out and "선물 포장" in out, out)
     out, err = m.call("fill_form", fields=[{"ref": ref(page, "이름")}])
-    check("값이 빠진 칸 알림", err, out)
+    check("값이 빠진 칸 알림", err and "bad_arguments" in out and "value" in out, out)
     out, _ = m.call("find", pattern="총액.*원|완료함")
     check("정규식으로 찾기", "12,300원" in out and "2줄" in out and "손잡이" not in out, out)
     out, _ = m.call("downloads", timeout=1)

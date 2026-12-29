@@ -14,6 +14,7 @@ enum PageReader {
         var tag: String?
         var type: String?
         var checked: Bool?
+        var readonly: Bool?
         var secret: Bool?
         var disabled: Bool?
         var editable: Bool?
@@ -145,9 +146,17 @@ enum PageReader {
 
     static func select(_ option: String, _ ref: ElementRef, in page: Page, with permit: some InputPermit) async throws {
         guard permit.webView === page.webView else { throw ToolError("denied", "다른 탭의 허가로는 조작할 수 없습니다.") }
+        try await self.option(option, ref, in: page, "__wi.select(n, option)")
+    }
+
+    /// 고를 수 있는 항목인지 본다. 고르지는 않는다.
+    static func checkOption(_ option: String, _ ref: ElementRef, in page: Page) async throws {
+        try await self.option(option, ref, in: page, "__wi.hasOption(n, option)")
+    }
+
+    private static func option(_ option: String, _ ref: ElementRef, in page: Page, _ expression: String) async throws {
         let (_, frame) = try await target(ref, in: page)
-        let result = try await run(
-            Selection.self, "__wi.select(n, option)", ["n": ref.number, "option": option], in: frame, of: page)
+        let result = try await run(Selection.self, expression, ["n": ref.number, "option": option], in: frame, of: page)
         switch result.error {
         case nil: return
         case "stale_ref": throw stale

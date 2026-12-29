@@ -61,7 +61,7 @@ func field(_ value: Value) -> ToolArguments.Field {
     let text = object["value"].flatMap { value in
         value.stringValue ?? value.boolValue.map { String($0) } ?? value.intValue.map { String($0) } ?? value.doubleValue.map { String($0) }
     }
-    return ToolArguments.Field(ref: text == nil ? "" : object["ref"]?.stringValue ?? "", value: text ?? "")
+    return ToolArguments.Field(ref: object["ref"]?.stringValue ?? "", value: text)
 }
 
 /// 규격에 있는 값만, 규격의 형식일 때 앱에 넘긴다.

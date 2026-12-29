@@ -15,7 +15,11 @@ enum FillFormTool: Tool {
         var steps: [(ref: ElementRef, step: Step)] = []
         for field in fields {
             let ref = try call.ref(field.ref)
-            steps.append((ref, try await plan(field, ref, in: tab)))
+            do {
+                steps.append((ref, try await plan(field, ref, in: tab, call)))
+            } catch let error as ToolError {
+                throw ToolError(error.code, "\(field.ref) 때문에 아무 칸도 채우지 않았습니다. \(error.message)")
+            }
         }
         let before = tab.page.lastSnapshot
         for (index, item) in steps.enumerated() {
@@ -29,19 +33,25 @@ enum FillFormTool: Tool {
         return try await call.changes(in: tab, since: before)
     }
 
-    private static func plan(_ field: ToolArguments.Field, _ ref: ElementRef, in tab: Tab) async throws -> Step {
+    private static func plan(_ field: ToolArguments.Field, _ ref: ElementRef, in tab: Tab, _ call: ToolCall) async throws -> Step {
+        guard let value = field.value else {
+            throw ToolError("bad_arguments", "\(field.ref)의 value가 없습니다. 글, 드롭다운의 항목 이름, true나 false를 넣으세요.")
+        }
         let spot = try await PageReader.locate(ref, in: tab.page).spot
         try PolicyGate.checkTyping(secret: spot.secret == true)
         if spot.disabled == true { throw ToolError("disabled", "지금은 바꿀 수 없는 칸입니다: \(field.ref)") }
-        if spot.tag == "select" { return .choose(field.value) }
-        if spot.editable == true { return .write(field.value) }
+        if spot.tag == "select" {
+            try await PageReader.checkOption(value, ref, in: tab.page)
+            return .choose(value)
+        }
         if spot.tag == "input", let type = spot.type, ["checkbox", "radio"].contains(type) {
-            guard let wanted = Bool(field.value), wanted || type == "checkbox" else {
+            guard let wanted = Bool(value), wanted || type == "checkbox" else {
                 throw ToolError("bad_arguments", "\(field.ref)의 value는 \(type == "radio" ? "true" : "true나 false")여야 합니다.")
             }
             return .check(wanted)
         }
-        throw ToolError("not_editable", "채울 수 있는 칸이 아닙니다: \(field.ref)")
+        try call.checkWritable(spot)
+        return .write(value)
     }
 
     private static func fill(_ ref: ElementRef, _ step: Step, in tab: Tab, _ call: ToolCall) async throws {
@@ -53,6 +63,9 @@ enum FillFormTool: Tool {
             if try await PageReader.locate(ref, in: tab.page).spot.checked == wanted { return }
             let permit = try await call.authorize(tab) { try await PageReader.intent(of: ref, in: tab.page) }
             try await call.perform(on: tab) { try await call.press(ref, with: permit) }
+            guard try await PageReader.locate(ref, in: tab.page).spot.checked == wanted else {
+                throw ToolError("not_changed", "눌렀지만 체크 상태가 바뀌지 않았습니다. snapshot으로 확인하세요.")
+            }
         }
     }
 }

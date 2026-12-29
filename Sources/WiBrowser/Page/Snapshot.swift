@@ -22,6 +22,8 @@ struct Snapshot: Sendable {
     struct Line: Sendable, Equatable {
         let text: String
         let inView: Bool
+        /// 페이지에 적힌 글과 상태. 앱이 붙인 번호와 역할은 뺀다.
+        var content: [String] = []
         static func == (a: Line, b: Line) -> Bool { a.text == b.text }
     }
     static let defaultLimit = 8_000
@@ -40,12 +42,13 @@ struct Snapshot: Sendable {
                 let inView = visible && item.v
                 switch item.k {
                 case .text:
-                    lines.append(Line(text: indent + (item.s ?? ""), inView: inView))
+                    lines.append(Line(text: indent + (item.s ?? ""), inView: inView, content: [item.s ?? ""]))
                 case .element:
                     elements += 1
                     let state = item.x.flatMap { $0.isEmpty ? nil : " " + $0 } ?? ""
                     lines.append(Line(
-                        text: "\(indent)[\(prefix)e\(item.n ?? 0)] \(item.r ?? "") \"\(item.s ?? "")\"\(state)", inView: inView))
+                        text: "\(indent)[\(prefix)e\(item.n ?? 0)] \(item.r ?? "") \"\(item.s ?? "")\"\(state)", inView: inView,
+                        content: [item.s ?? "", state]))
                 case .frame:
                     guard depth < 5, let index = item.i, let path = frame.path,
                         let child = frames.first(where: { $0.path == path + [index] }),
@@ -65,24 +68,31 @@ struct Snapshot: Sendable {
     /// 정규식에 맞는 줄. 긴 글은 찾은 곳의 앞뒤만 남긴다. 시간 안에 끝나지 않으면 nil.
     static func search(_ lines: [Line], _ regex: NSRegularExpression, timeout: Double) -> [Line]? {
         let end = Date.now.addingTimeInterval(timeout)
-        var found: [Line] = []
-        for line in lines {
-            var match: NSRange?, isLate = false
-            let whole = NSRange(line.text.startIndex..., in: line.text)
-            regex.enumerateMatches(in: line.text, options: .reportProgress, range: whole) { result, _, stop in
+        var found: [Line] = [], isLate = false
+        func match(_ text: String) -> Range<String.Index>? {
+            var match: NSRange?
+            regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) { result, _, stop in
                 if let result { match = result.range }
                 isLate = Date.now > end
                 if match != nil || isLate { stop.pointee = true }
             }
-            if let match { found.append(Line(text: excerpt(line.text, around: match), inView: line.inView)) } else if isLate { return nil }
+            return match.flatMap { Range($0, in: text) }
+        }
+        for line in lines {
+            for content in line.content {
+                if let range = match(content) {
+                    // 한 덩어리의 글만 자른다. 요소는 번호와 이름이 함께 있어야 쓸 수 있다.
+                    let text = line.content.count == 1 && content.count > 300 ? excerpt(content, around: range) : line.text
+                    found.append(Line(text: text, inView: line.inView))
+                    break
+                }
+                if isLate { return nil }
+            }
         }
         return found
     }
 
-    private static func excerpt(_ text: String, around match: NSRange) -> String {
-        guard text.count > 300, let range = Range(match, in: text) else { return text }
-        // 요소의 번호는 앞에 있으므로 자르지 않는다.
-        if text.drop(while: { $0 == " " }).hasPrefix("[") { return text }
+    private static func excerpt(_ text: String, around range: Range<String.Index>) -> String {
         let start = text.index(range.lowerBound, offsetBy: -120, limitedBy: text.startIndex) ?? text.startIndex
         let end = text.index(range.upperBound, offsetBy: 120, limitedBy: text.endIndex) ?? text.endIndex
         return (start == text.startIndex ? "" : "…") + text[start..<end] + (end == text.endIndex ? "" : "…")

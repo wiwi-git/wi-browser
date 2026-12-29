@@ -9,9 +9,7 @@ enum TypeTool: Tool {
         let (_, spot) = try await PageReader.locate(ref, in: tab.page)
         call.note("\"\(spot.name ?? "")\" (\(text.count)자)")
         try PolicyGate.checkTyping(secret: spot.secret == true)
-        guard spot.editable == true, spot.disabled != true else {
-            throw ToolError("not_editable", "글을 입력할 수 있는 칸이 아닙니다.")
-        }
+        try call.checkWritable(spot)
         let before = tab.page.lastSnapshot
         try await call.write(text, into: ref, append: call.arguments.flag("append"), in: tab)
         if call.arguments.flag("submit") {

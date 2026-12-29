@@ -199,7 +199,7 @@ enum PageScript {
     };
     let p = spot();
     if (p.error === 'offscreen' || p.error === 'covered') { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = spot(); }
-    return { ...p, tag: el.localName, type: el.type || '', checked: !!el.checked, secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(el) };
+    return { ...p, tag: el.localName, type: el.type || '', checked: !!el.checked, readonly: !!el.readOnly, secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(el) };
   };
   const boxOf = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
 
@@ -281,7 +281,8 @@ enum PageScript {
   };
 
   // --- 드롭다운: 네이티브 메뉴를 띄우면 앱이 멈추므로 유일하게 이벤트를 직접 만든다. ---
-  W.select = (n, wanted) => {
+  // 항목을 찾기만 한다. 고르기 전에 고를 수 있는지 알려 준다.
+  const findOption = (n, wanted) => {
     const el = elementOf(n);
     if (!el) return { error: 'stale_ref' };
     if (el.localName !== 'select') return { error: 'not_select' };
@@ -289,6 +290,12 @@ enum PageScript {
     const all = [...el.options], want = squash(wanted), low = want.toLowerCase();
     const found = all.find(o => squash(o.label) === want) || all.find(o => o.value === wanted) || (low && all.find(o => squash(o.label).toLowerCase().includes(low)));
     if (!found || found.disabled) return { error: 'no_option', options: all.filter(o => !o.disabled).slice(0, 50).map(o => squash(o.label)) };
+    return { el, all, found };
+  };
+  W.hasOption = (n, wanted) => { const { error, options } = findOption(n, wanted); return { error, options }; };
+  W.select = (n, wanted) => {
+    const { error, options, el, all, found } = findOption(n, wanted);
+    if (error) return { error, options };
     if (el.multiple) for (const o of all) o.selected = o === found; else el.selectedIndex = found.index;
     el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));

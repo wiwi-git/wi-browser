@@ -3,8 +3,9 @@ public struct ToolArguments: Codable, Sendable {
     /// 폼에서 채울 칸 하나.
     public struct Field: Codable, Sendable, Equatable {
         public let ref: String
-        public let value: String
-        public init(ref: String, value: String) {
+        /// AI가 빠뜨렸으면 nil.
+        public let value: String?
+        public init(ref: String, value: String?) {
             self.ref = ref
             self.value = value
         }
