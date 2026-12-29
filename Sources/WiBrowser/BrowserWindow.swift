@@ -10,6 +10,8 @@ final class BrowserWindow: NSObject {
     @ObservationIgnored let window: NSWindow
     var showsSidebar = true
     var showsFind = false
+    var showsConnections = false
+    @ObservationIgnored let connections: Connections
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
     private var isWide = true
@@ -23,6 +25,7 @@ final class BrowserWindow: NSObject {
 
     init(store: TabStore) {
         self.store = store
+        connections = Connections(paths: store.paths)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
@@ -64,6 +67,7 @@ final class BrowserWindow: NSObject {
     @objc func closeTab() { if let tab = store.selected { store.close(tab) } }
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() { showsSidebar.toggle() }
+    @objc func openConnections() { showsConnections = true }
     @objc func toggleActivity() {
         let show = !activityShown
         activityChoice = show

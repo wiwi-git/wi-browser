@@ -29,9 +29,10 @@
 ## 명령
 - 앱 만들기: `scripts/bundle.sh [debug|release]` → `build/WiBrowser.app`
 - 단위 테스트: `swift test`
-- 실제 앱 검증: `scripts/e2e.py`, 2단계 도구는 `--tools`, 승인과 숨은 지시문은 `--safety`, 창을 최소화한 상태는 `--minimized`(함께 쓸 수 있음), 재실행 후 로그인 유지는 `--restart`. 먼저 앱을 만들어야 한다. 별도 폴더와 임시 프로필을 쓰므로 실행 중인 앱과 부딪히지 않는다.
+- 실제 앱 검증: `scripts/e2e.py`, 2단계 도구는 `--tools`, 승인과 숨은 지시문은 `--safety`, 창을 최소화한 상태는 `--minimized`(함께 쓸 수 있음), 재실행 후 로그인 유지는 `--restart`, 끝난 뒤 남는 프로세스는 `--exit`(다른 검증이 끝난 뒤 혼자). 먼저 앱을 만들어야 한다. 별도 폴더와 임시 프로필을 쓰므로 실행 중인 앱과 부딪히지 않는다.
 - 사용자가 앱을 쓰는 중이면 끄지 말고 다른 곳에 만든다: `scripts/bundle.sh debug <경로>/Wi.app`, `WI_APP=<경로>/Wi.app scripts/e2e.py`
 - 화면 캡처: 앱을 `--on-top`으로 띄운다. AI 커서를 찍으려면 `--follow-ai`를 더한다. 가려진 창은 웹페이지가 비어 보인다.
+- 배포용 앱과 설치: `scripts/release.sh [--install]`. 설치는 사용자가 요청할 때만 한다.
 - 앱 띄우기: `open -g build/WiBrowser.app`
 
 입력, 읽기, 탭 배치를 바꾸면 e2e를 기본과 `--tools` 각각 두 조건 모두 돌린다. 권한이나 승인을 바꾸면 `--safety`도 돌린다.

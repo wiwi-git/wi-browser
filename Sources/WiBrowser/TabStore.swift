@@ -20,7 +20,7 @@ final class TabStore: NSObject {
     /// 검증용: AI가 연 탭을 바로 앞에 보인다.
     @ObservationIgnored var followsAI = false
     @ObservationIgnored var pickFiles = Dialogs.pickFiles
-    private let paths: AppPaths
+    let paths: AppPaths
 
     init(paths: AppPaths = AppPaths()) {
         self.paths = paths

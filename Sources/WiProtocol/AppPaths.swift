@@ -13,6 +13,8 @@ public struct AppPaths: Sendable {
         downloads = testDirectory.map { $0 + "/downloads" } ?? NSHomeDirectory() + "/Downloads"
     }
 
+    /// AI 앱의 설정을 찾는 홈 폴더. 테스트에서는 사용자의 설정을 건드리지 않는다.
+    public var home: String { isTest ? support + "/home" : NSHomeDirectory() }
     public var socket: String { support + "/control.sock" }
     public var testStore: UUID? {
         isTest ? ProcessInfo.processInfo.environment["WI_BROWSER_TEST_STORE"].flatMap(UUID.init) : nil

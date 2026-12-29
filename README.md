@@ -5,22 +5,28 @@ AI와 사용자가 같은 화면을 보며 함께 쓰는 맥 네이티브 웹브
 - AI(Claude, Codex 등)는 MCP로 페이지를 읽고 조작한다.
 - 사용자는 AI가 무엇을 하는지 실시간으로 보고, 언제든 멈추거나 직접 조작한다.
 
-**현재 상태:** 1단계. 탭, 주소창, 찾기, 다운로드, 탭 복원이 되는 브라우저에 AI 도구 5개(`navigate`, `snapshot`, `click`, `type`, `tabs`)가 붙어 있다. 남은 일은 [로드맵](docs/ROADMAP.md)에 있다.
+**현재 상태:** 4단계 마무리 중. 탭, 주소창, 찾기, 다운로드가 되는 브라우저에 AI 도구 14개, 사이트별 권한과 승인, AI 앱 연결 버튼이 있다. 남은 일은 [로드맵](docs/ROADMAP.md)에 있다.
 
-개인 탭과 AI 탭은 로그인 상태를 나눠 쓴다. AI는 사용자의 탭을 볼 수 없다.
+개인 탭과 AI 탭은 로그인 상태를 나눠 쓴다. AI는 사용자의 탭을 볼 수 없다. 위험한 동작을 모두 알아보지는 못하므로, 은행과 결제 사이트는 "사이트 권한"에서 차단해 둔다.
 
-사이트별 권한과 승인은 아직 없다. **AI 프로필에는 중요한 계정으로 로그인하지 않는다.**
+## 설치와 업데이트
 
-## 실행
+```bash
+scripts/release.sh --install
+```
+
+응용 프로그램 폴더에 넣는다. 업데이트할 때도 앱을 종료한 뒤 같은 명령을 쓴다. 이전 앱은 `build/previous`에 하나 남는다.
+
+## AI 앱 연결
+
+메뉴 막대의 **wi-browser → AI 앱 연결…**(⌘,)에서 Claude Desktop, Claude Code, Codex의 **연결**을 누른다. 앱을 옮겼으면 같은 창에서 **이 앱으로 바꾸기**를 누른다.
+
+다른 MCP 클라이언트에는 `/Applications/WiBrowser.app/Contents/MacOS/wi-mcp`를 stdio 서버로 등록한다. 브라우저가 켜져 있어야 한다.
+
+## 개발
 
 ```bash
 scripts/bundle.sh && open -g build/WiBrowser.app
-```
-
-AI에는 `build/WiBrowser.app/Contents/MacOS/wi-mcp`를 stdio MCP 서버로 등록한다. 설정 없이 한 번만 써 보려면:
-
-```bash
-claude --mcp-config '{"mcpServers":{"wi-browser":{"command":"'"$PWD"'/build/WiBrowser.app/Contents/MacOS/wi-mcp"}}}'
 ```
 
 ## 문서

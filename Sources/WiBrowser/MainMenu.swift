@@ -16,6 +16,7 @@ enum MainMenu {
         }
         let menu = NSMenu()
         add(menu, "wi-browser", [
+            own("AI 앱 연결…", #selector(BrowserWindow.openConnections), ","),
             Item(title: "wi-browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
             Item(title: "wi-browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
         ])

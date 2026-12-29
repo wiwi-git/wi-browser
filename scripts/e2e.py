@@ -2,10 +2,11 @@
 """앱과 브리지를 실제로 띄워 0단계 기준을 검사한다.
 
 사용법: [WI_APP=앱 경로] scripts/e2e.py [--tools | --safety] [--minimized]
-       [WI_APP=앱 경로] scripts/e2e.py --restart
+       [WI_APP=앱 경로] scripts/e2e.py --restart | --exit
 --tools는 2단계 도구와 두 AI의 동시 작업을, --safety는 숨은 지시문이 든 페이지에서 승인 없이 위험한 동작이 실행되지 않는지를 본다.
 테스트 페이지의 조작 권한은 임시 폴더의 permissions.json에 미리 적어 둔다.
---restart는 앱을 껐다 켜도 로그인 쿠키가 남는지만 본다.
+--restart는 앱을 껐다 켜도 로그인 쿠키가 남는지만, --exit는 끝난 뒤 남는 프로세스가 없는지만 본다.
+--exit는 다른 WebKit 앱의 프로세스와 섞이지 않게 혼자 돌린다.
 사용자가 쓰는 앱과 부딪히지 않도록 별도 폴더와 임시 프로필을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
 """
 import base64, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
@@ -14,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = Path(os.environ.get("WI_APP", ROOT / "build/WiBrowser.app")) / "Contents/MacOS"
 events, failures = [], []
-visits = []
+visits, running = [], []
 SITES = {"127.0.0.1": "act", "localhost": "act"}
 CLIENTS = ["e2e"]
 
@@ -323,6 +324,58 @@ def safety(m, env, port):
         a.p.kill()
 
 
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def leaving(m, folder, env, port):
+    """앱을 끄면 웹 프로세스가, AI 앱이 끝나면 브리지가 함께 끝나는지 본다."""
+    app = env["app"]
+    m.call("navigate", url=f"http://127.0.0.1:{port}/index.html")
+    web = {int(p) for p in subprocess.run(["pgrep", "-f", "com.apple.WebKit"], capture_output=True, text=True).stdout.split()} - env["web"]
+    check("웹 프로세스를 찾음", len(web) >= 2, web)
+    # 도구가 답을 기다리는 중에 AI 앱이 사라지는 경우.
+    busy = MCP(env["env"])
+    busy.send(id=99, method="tools/call", params={"name": "ask_user", "arguments": {"reason": "시험"}})
+    time.sleep(1)
+    busy.p.stdin.close()
+    try:
+        busy.p.wait(5)
+        ended = True
+    except subprocess.TimeoutExpired:
+        ended = False
+        busy.p.kill()
+    check("기다리는 중에 AI 앱이 끝나면 브리지도 끝남", ended)
+    # 연결 창이 열려 있어도 꺼져야 한다. macOS는 시트가 있으면 종료를 막는 것이 기본이다.
+    app.terminate()
+    try:
+        app.wait(10)
+        check("창 안에 시트가 열려 있어도 앱이 꺼짐", True)
+    except subprocess.TimeoutExpired:
+        check("창 안에 시트가 열려 있어도 앱이 꺼짐", False)
+        app.kill()
+        app.wait()
+    for _ in range(50):
+        if not any(map(alive, web)):
+            break
+        time.sleep(0.2)
+    check("앱을 끄면 웹 프로세스도 끝남", not any(map(alive, web)), [p for p in web if alive(p)])
+    check("소켓 파일을 지움", not os.path.exists(folder + "/control.sock"))
+    out, err = m.call("tabs", action="list")
+    out, err = m.call("tabs", action="list")
+    check("앱이 꺼졌다고 알림", err and "app_not_running" in out, out)
+    m.p.stdin.close()
+    try:
+        m.p.wait(5)
+        check("AI 앱이 끝나면 브리지도 끝남", True)
+    except subprocess.TimeoutExpired:
+        check("AI 앱이 끝나면 브리지도 끝남", False)
+
+
 def restart():
     store = str(uuid.uuid4()).upper()
     port = serve()
@@ -339,6 +392,10 @@ def main():
     start = time.time()
     if "--restart" in sys.argv:
         restart()
+    elif "--exit" in sys.argv:
+        port = serve()
+        web = {int(p) for p in subprocess.run(["pgrep", "-f", "com.apple.WebKit"], capture_output=True, text=True).stdout.split()}
+        session(lambda m, folder, env: leaving(m, folder, {"env": env, "app": running[-1], "web": web}, port), ["--connections"])
     else:
         port = serve()
         if "--tools" in sys.argv:
@@ -358,6 +415,7 @@ def session(body, arguments, **extra):
     Path(folder, "permissions.json").write_text(json.dumps(allowed))
     socket = folder + "/control.sock"
     app = subprocess.Popen([APP / "WiBrowser", *arguments], env=env, stderr=subprocess.DEVNULL)
+    running.append(app)
     bridge = None
     try:
         for _ in range(100):

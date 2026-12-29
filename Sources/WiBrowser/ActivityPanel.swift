@@ -14,7 +14,10 @@ struct ActivityPanel: View {
             }.padding(.horizontal, 14).frame(height: 44)
             Divider()
             if store.sessions.isEmpty {
-                Text("연결된 AI가 없습니다.").foregroundStyle(.secondary).padding(14)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("연결된 AI가 없습니다.").foregroundStyle(.secondary)
+                    Button("AI 앱 연결…") { browser.openConnections() }
+                }.padding(14)
                 Spacer()
             } else {
                 ScrollView {

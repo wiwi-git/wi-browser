@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 검증용: 최소화한 상태, 또는 포커스는 뺏지 않고 창만 맨 위에 둔 상태로 시작한다.
         if CommandLine.arguments.contains("--minimized") { browser.window.miniaturize(nil) }
         store.followsAI = CommandLine.arguments.contains("--follow-ai")
+        if CommandLine.arguments.contains("--connections") { browser.openConnections() }
         if CommandLine.arguments.contains("--on-top") { browser.window.orderFrontRegardless() }
     }
 
@@ -38,7 +39,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-let app = NSApplication.shared
+/// 시트(연결 창, 로그인 창, 파일 선택)가 열려 있어도 종료할 수 있게 한다. 기본값으로는 ⌘Q도 무시된다.
+final class BrowserApplication: NSApplication {
+    override func terminate(_ sender: Any?) {
+        for window in windows { window.preventsApplicationTerminationWhenModal = false }
+        super.terminate(sender)
+    }
+}
+
+let app = BrowserApplication.shared
 app.setActivationPolicy(.regular)
 let delegate = AppDelegate()
 app.delegate = delegate

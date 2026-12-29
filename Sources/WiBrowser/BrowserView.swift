@@ -27,6 +27,9 @@ struct BrowserView: View {
             }
         }
         .ignoresSafeArea()
+        .sheet(isPresented: $browser.showsConnections) {
+            ConnectionsView(connections: browser.connections) { browser.showsConnections = false }
+        }
     }
 }
 
