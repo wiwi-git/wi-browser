@@ -18,6 +18,8 @@ final class Session: Identifiable {
     struct Handover { let reason: String; var done: Bool? }
 
     let id: Int
+    /// 앱을 다시 켜도 겹치지 않는 구분값. 보관하는 기록에 쓴다.
+    let key = String(UUID().uuidString.prefix(8))
     weak var currentTab: Tab?
     /// 클라이언트가 스스로 밝힌 이름이라 믿지 않는다. 화면에 구분용으로만 쓴다.
     private(set) var client = "알 수 없는 AI"

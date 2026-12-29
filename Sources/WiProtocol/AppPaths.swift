@@ -20,6 +20,7 @@ public struct AppPaths: Sendable {
         isTest ? ProcessInfo.processInfo.environment["WI_BROWSER_TEST_STORE"].flatMap(UUID.init) : nil
     }
     public var permissions: String { support + "/permissions.json" }
+    public var activity: String { support + "/activity" }
     public var tabs: String { support + "/tabs.json" }
 
     /// 본인만 볼 수 있는 폴더로 만든다.

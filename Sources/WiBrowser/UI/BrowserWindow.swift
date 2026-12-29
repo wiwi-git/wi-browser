@@ -12,6 +12,7 @@ final class BrowserWindow: NSObject {
     var showsSidebar = true
     var showsFind = false
     var showsConnections = false
+    var showsActivityHistory = false
     @ObservationIgnored let connections: Connections
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
@@ -70,6 +71,7 @@ final class BrowserWindow: NSObject {
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() { showsSidebar.toggle() }
     @objc func openConnections() { showsConnections = true }
+    @objc func openActivityHistory() { showsActivityHistory = true }
     @objc func toggleActivity() {
         let show = !activityShown
         activityChoice = show

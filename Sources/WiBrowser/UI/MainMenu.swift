@@ -46,6 +46,7 @@ enum MainMenu {
             own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
             own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
             own("AI 활동", #selector(BrowserWindow.toggleActivity), "a", shift: true),
+            own("AI 작업 기록…", #selector(BrowserWindow.openActivityHistory)),
             own("AI 모두 멈춤", #selector(BrowserWindow.pauseAll), "."),
         ])
         add(menu, "윈도우", [

@@ -20,13 +20,22 @@ final class ToolRouter {
         do {
             let output = try await run(request, session)
             entry.finish(.done)
+            record(entry, of: session)
             return ToolResponse(
                 id: request.id, text: output.text, isError: false, image: output.image?.base64EncodedString())
         } catch {
             let error = session.isPaused ? Self.interrupted(session) : error
             entry.finish(.failed((error as? ToolError)?.code ?? "오류"))
+            record(entry, of: session)
             return ToolResponse(id: request.id, text: "\(error)", isError: true)
         }
+    }
+
+    private func record(_ entry: Session.Entry, of session: Session) {
+        let error: String? = if case .failed(let code) = entry.state { code } else { nil }
+        agents.log.add(ActivityRecord(
+            time: entry.start, ai: session.label, session: session.key, tool: entry.title, detail: entry.detail,
+            error: error, host: session.currentTab?.page.host ?? ""))
     }
 
     func end(_ session: Session) { agents.leave(session) }

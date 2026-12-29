@@ -6,6 +6,7 @@ import Observation
 final class Agents {
     let store: TabStore
     let gate: PolicyGate
+    @ObservationIgnored let log: ActivityLog
     var approvals: Approvals { gate.approvals }
     private(set) var sessions: [Session] = []
     /// 검증용: AI가 연 탭을 바로 앞에 보인다.
@@ -14,6 +15,7 @@ final class Agents {
     init(store: TabStore) {
         self.store = store
         gate = PolicyGate(approvals: Approvals(), permissions: SitePermissions(paths: store.paths))
+        log = ActivityLog(folder: store.paths.activity)
     }
 
     func join(_ session: Session) {

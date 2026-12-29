@@ -10,6 +10,8 @@ struct ActivityPanel: View {
             HStack {
                 Text("AI 활동").font(.headline)
                 Spacer()
+                Button("작업 기록", systemImage: "clock.arrow.circlepath") { browser.openActivityHistory() }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("지난 작업 기록")
                 Button("닫기", systemImage: "xmark") { browser.toggleActivity() }.labelStyle(.iconOnly).buttonStyle(.borderless)
             }.padding(.horizontal, 14).frame(height: 44)
             Divider()
