@@ -2,14 +2,16 @@ import Combine
 import Foundation
 import Observation
 import WebKit
+import WiProtocol
 
 /// 쿠키와 로그인 상태를 담는 저장소. 둘은 서로 섞이지 않는다.
 enum Profile: String, Codable {
     case personal, ai
 
     @MainActor
-    func dataStore(persistent: Bool) -> WKWebsiteDataStore {
-        guard persistent else { return .nonPersistent() }
+    func dataStore(_ paths: AppPaths) -> WKWebsiteDataStore {
+        // 테스트는 메모리에만 두거나, 재실행을 시험할 때만 따로 정한 저장소를 쓴다.
+        if paths.isTest { return paths.testStore.map { WKWebsiteDataStore(forIdentifier: $0) } ?? .nonPersistent() }
         let id = switch self {
         case .personal: "6E0B5B0C-4C1D-4E0E-9B7C-0A1B2C3D4E5F"
         case .ai: "B2D7C4E1-93A6-4F58-8E21-7C5D90AB3F64"
@@ -44,6 +46,8 @@ final class Tab: Identifiable {
     var loadError: String?
     /// 열지 못한 주소. 문서가 없어 `url`이 비므로, 다시 시도하고 주소창에 보이려면 따로 기억한다.
     var failedURL: URL?
+    /// 인증서 문제로 막혔을 때, 사용자가 허용할 수 있는 인증서.
+    var blockedCertificate: CertificateExceptions.Entry?
     var shownURL: URL? { failedURL ?? url }
 
     /// 문서 토큰 → 프레임. 문서가 바뀌면 토큰도 바뀐다.
@@ -80,6 +84,12 @@ final class Tab: Identifiable {
     }
 
     var label: String { title.isEmpty ? url?.host() ?? "새 탭" : title }
+
+    func clearError() {
+        loadError = nil
+        failedURL = nil
+        blockedCertificate = nil
+    }
 
     func number(forFrame token: String) -> Int {
         if let number = frameNumbers[token] { return number }

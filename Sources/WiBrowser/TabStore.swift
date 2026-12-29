@@ -13,6 +13,8 @@ final class TabStore: NSObject {
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration] = [:]
     @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private let certificates = CertificateExceptions()
+    @ObservationIgnored var pickFiles = Dialogs.pickFiles
     private let paths: AppPaths
 
     init(paths: AppPaths = AppPaths()) {
@@ -21,7 +23,7 @@ final class TabStore: NSObject {
         super.init()
         for profile in [Profile.personal, .ai] {
             let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = profile.dataStore(persistent: !paths.isTest)
+            configuration.websiteDataStore = profile.dataStore(paths)
             configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
             configuration.preferences.isElementFullscreenEnabled = true
             configurations[profile] = configuration
@@ -208,8 +210,7 @@ extension TabStore: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        tab(for: webView)?.loadError = nil
-        tab(for: webView)?.failedURL = nil
+        tab(for: webView)?.clearError()
     }
 
     func webView(
@@ -220,7 +221,43 @@ extension TabStore: WKNavigationDelegate {
         if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) { return }
         guard let tab = tab(for: webView) else { return }
         tab.failedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+        // 인증서 예외는 사용자의 탭에서만 허용할 수 있다.
+        tab.blockedCertificate = tab.owner == nil ? CertificateExceptions.entry(from: error) : nil
         tab.loadError = error.localizedDescription
+    }
+
+    func webView(
+        _ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let tab = tab(for: webView) else { return (.performDefaultHandling, nil) }
+        let space = challenge.protectionSpace
+        switch space.authenticationMethod {
+        case NSURLAuthenticationMethodServerTrust:
+            guard tab.owner == nil, let trust = space.serverTrust,
+                certificates.contains(CertificateExceptions.entry(host: space.host, trust: trust))
+            else { return (.performDefaultHandling, nil) }
+            return (.useCredential, URLCredential(trust: trust))
+        case NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM:
+            guard tab.owner == nil, let window = webView.window else {
+                tab.notices.append("서버 로그인창을 막았습니다. 사용자가 직접 로그인해야 합니다: \(space.host)")
+                return (.performDefaultHandling, nil)
+            }
+            if selected !== tab { select(tab) }
+            guard let credential = await Dialogs.credential(for: challenge, in: window) else {
+                return (.performDefaultHandling, nil)
+            }
+            return (.useCredential, credential)
+        default:
+            return (.performDefaultHandling, nil)
+        }
+    }
+
+    /// 사용자가 위험을 확인하고 막힌 페이지를 연다.
+    func openDespiteCertificate(_ tab: Tab) {
+        guard tab.owner == nil, let entry = tab.blockedCertificate, let url = tab.failedURL else { return }
+        certificates.allow(entry)
+        tab.clearError()
+        tab.webView.load(URLRequest(url: url))
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -276,7 +313,7 @@ extension TabStore: WKUIDelegate {
         await dialog(webView, prompt, frame, buttons: ["확인", "취소"], input: defaultText ?? "", aiResult: "취소함")
     }
 
-    /// 확인을 누르면 입력한 글(입력칸이 없으면 빈 글), 취소하면 nil. AI 탭에서는 항상 취소하고 알린다.
+    /// AI 탭에서는 항상 취소하고 알린다.
     private func dialog(
         _ webView: WKWebView, _ message: String, _ frame: WKFrameInfo, buttons: [String], input: String? = nil,
         aiResult: String
@@ -287,16 +324,8 @@ extension TabStore: WKUIDelegate {
             return nil
         }
         if selected !== tab { select(tab) }
-        let alert = NSAlert()
-        alert.messageText = "\(frame.securityOrigin.host)의 메시지"
-        alert.informativeText = String(message.prefix(2000))
-        buttons.forEach { alert.addButton(withTitle: $0) }
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        if let input {
-            field.stringValue = input
-            alert.accessoryView = field
-        }
-        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn ? field.stringValue : nil
+        return await Dialogs.message(
+            message, from: frame.securityOrigin.host, buttons: buttons, input: input, in: window)
     }
 
     func webView(
@@ -307,10 +336,7 @@ extension TabStore: WKUIDelegate {
             tab.notices.append("파일 선택창을 막았습니다. 사용자가 직접 골라야 합니다.")
             return nil
         }
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.canChooseDirectories = parameters.allowsDirectories
-        return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
+        return await pickFiles(parameters, window)
     }
 
     func webView(

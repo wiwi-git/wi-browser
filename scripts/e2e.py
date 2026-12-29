@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """앱과 브리지를 실제로 띄워 0단계 기준을 검사한다.
 
-사용법: [WI_APP=앱 경로] scripts/e2e.py [--minimized]
+사용법: [WI_APP=앱 경로] scripts/e2e.py [--minimized | --restart]
+--restart는 앱을 껐다 켜도 로그인 쿠키가 남는지만 본다.
 사용자가 쓰는 앱과 부딪히지 않도록 별도 폴더와 임시 프로필을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
 """
-import http.server, json, os, re, subprocess, sys, tempfile, threading, time
+import http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +19,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def do_GET(self):
+        if not self.path.startswith("/cookie"):
+            return super().do_GET()
+        body = f"<meta charset=utf-8><h1>쿠키: {self.headers.get('Cookie', '없음')}</h1>".encode()
+        self.send_response(200)
+        if self.path == "/cookie-set":
+            self.send_header("Set-Cookie", "login=kept; Max-Age=86400; Path=/")
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         events.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
@@ -155,11 +168,34 @@ def run(m, port, folder):
     check("맨 앞 앱 그대로", before[1] == after[1], f"{before} → {after}")
 
 
+def restart():
+    store = str(uuid.uuid4()).upper()
+    port = serve()
+    try:
+        session(lambda m, _: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie-set"), [], WI_BROWSER_TEST_STORE=store)
+        out = session(lambda m, _: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie"), [], WI_BROWSER_TEST_STORE=store)
+        check("재실행 후 로그인 쿠키 유지", "login=kept" in out[0], out)
+    finally:
+        # 이 시험을 위해 만든 저장소만 지운다.
+        shutil.rmtree(Path.home() / "Library/WebKit/dev.wi.browser/WebsiteDataStore" / store, ignore_errors=True)
+
+
 def main():
+    start = time.time()
+    if "--restart" in sys.argv:
+        restart()
+    else:
+        port = serve()
+        session(lambda m, folder: run(m, port, folder), sys.argv[1:])
+    print(f"{time.time() - start:.1f}초, 실패 {len(failures)}개")
+    sys.exit(bool(failures))
+
+
+def session(body, arguments, **extra):
     folder = tempfile.mkdtemp(prefix="wi")
-    env = dict(os.environ, WI_BROWSER_TEST_DIR=folder)
+    env = dict(os.environ, WI_BROWSER_TEST_DIR=folder, **extra)
     socket = folder + "/control.sock"
-    app = subprocess.Popen([APP / "WiBrowser", *sys.argv[1:]], env=env, stderr=subprocess.DEVNULL)
+    app = subprocess.Popen([APP / "WiBrowser", *arguments], env=env, stderr=subprocess.DEVNULL)
     bridge = None
     try:
         for _ in range(100):
@@ -168,15 +204,13 @@ def main():
             time.sleep(0.1)
         time.sleep(0.5)
         bridge = MCP(env)
-        start = time.time()
-        run(bridge, serve(), folder)
-        print(f"{time.time() - start:.1f}초, 실패 {len(failures)}개")
+        return body(bridge, folder)
     finally:
         if bridge:
             bridge.p.kill()
         app.terminate()
-        app.wait(5)
-    sys.exit(bool(failures))
+        app.wait(10)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ final class BrowserWindow: NSObject {
 
     func go(_ text: String) {
         guard let tab = store.selected, let url = AddressInput.url(from: text) else { return NSSound.beep() }
-        tab.loadError = nil
+        tab.clearError()
         tab.webView.load(URLRequest(url: url))
         window.makeFirstResponder(tab.webView)
     }
@@ -62,7 +62,7 @@ final class BrowserWindow: NSObject {
         guard let tab = store.selected else { return }
         // 열지 못한 페이지는 새로고침할 문서가 없으므로 주소를 다시 연다.
         if tab.loadError != nil, let url = tab.shownURL { tab.webView.load(URLRequest(url: url)) } else { tab.webView.reload() }
-        tab.loadError = nil
+        tab.clearError()
     }
     @objc func stop() { page?.stopLoading() }
     @objc func zoomIn() { page.map { $0.pageZoom = min($0.pageZoom * 1.1, 3) } }

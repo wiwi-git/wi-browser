@@ -65,7 +65,7 @@ AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘T로 연 탭
 사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다.
 
 ## 테스트용 실행
-`WI_BROWSER_TEST_DIR`을 주면 소켓, 탭 기록, 다운로드를 그 폴더에 두고 쿠키는 메모리에만 둔다.
+`WI_BROWSER_TEST_DIR`을 주면 소켓, 탭 기록, 다운로드를 그 폴더에 두고 쿠키는 메모리에만 둔다. 재실행을 시험할 때만 `WI_BROWSER_TEST_STORE`에 UUID를 줘 별도 저장소를 쓴다.
 
 ## 주의할 제약
 - **소켓 경로는 104바이트보다 짧아야 한다.** `~/Library/Application Support/WiBrowser/control.sock`을 쓰고 시작할 때 길이를 검사한다.

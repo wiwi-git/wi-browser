@@ -24,7 +24,7 @@ final class ToolRouter {
                 tab = store.open(url, profile: .ai, owner: session, select: false)
             } else {
                 tab = try self.tab(args, session)
-                tab.loadError = nil
+                tab.clearError()
                 tab.webView.load(URLRequest(url: url))
                 // 이전 페이지를 새 페이지로 착각하지 않도록 문서가 바뀔 때까지 기다린다.
                 let old = Set(tab.frames.keys)
