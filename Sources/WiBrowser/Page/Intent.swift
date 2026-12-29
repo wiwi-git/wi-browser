@@ -29,11 +29,14 @@ struct Intent: Decodable, Equatable {
     /// 요소의 신원. 이름이 같은 다른 버튼이나 다른 문서를 가려낸다.
     var document = ""
     var number = 0
+    /// 끄는 동안 그 자리에 겹쳐 있는 다른 요소들의 번호.
+    var under: [Int] = []
 
-    /// 같은 요소이고 하는 일도 같은지. 마우스를 올리면 바뀌곤 하는 class는 보지 않는다.
+    /// 같은 요소이고 내용도 같은지. 마우스를 올리면 바뀌곤 하는 class는 보지 않으므로, 위험은 따로 비교해야 한다.
     func isSame(as other: Intent) -> Bool {
         var copy = self
         copy.hint = other.hint
+        copy.under = other.under
         return copy == other
     }
 }

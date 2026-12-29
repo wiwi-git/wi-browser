@@ -3,7 +3,10 @@ import WiProtocol
 enum FillFormTool: Tool {
     static let name = "fill_form"
 
-    private enum Step { case write(String), choose(String), check(Bool) }
+    private enum Step {
+        case write(String), choose(String), check(Bool)
+        var isChoice: Bool { if case .choose = self { true } else { false } }
+    }
 
     static func run(_ call: ToolCall) async throws -> ToolOutput {
         let tab = try call.tab(), fields = call.arguments.fields("fields")
@@ -16,7 +19,7 @@ enum FillFormTool: Tool {
         for field in fields {
             let ref = try call.ref(field.ref)
             do {
-                let follows = steps.contains { if case .choose = $0.step { true } else { false } }
+                let follows = steps.contains { $0.step.isChoice }
                 steps.append((ref, try await plan(field, ref, follows: follows, in: tab, call)))
             } catch let error as ToolError {
                 throw ToolError(error.code, "\(field.ref) 때문에 아무 칸도 채우지 않았습니다. \(error.message)")
@@ -29,6 +32,13 @@ enum FillFormTool: Tool {
             } catch let error as ToolError {
                 let done = index == 0 ? "아무 칸도 채우지 않았습니다." : "앞의 \(index)칸은 이미 채웠습니다."
                 throw ToolError(error.code, "\(fields[index].ref)에서 멈췄습니다. \(done) \(error.message)")
+            }
+        }
+        // 앞 칸 때문에 목록이 늦게 새로 만들어지면 골라 둔 것이 풀린다.
+        for (index, item) in steps.enumerated().dropFirst() {
+            guard case .choose(let option) = item.step, steps[..<index].contains(where: { $0.step.isChoice }) else { continue }
+            guard (try? await PageReader.checkOption(option, item.ref, in: tab.page)) == true else {
+                throw ToolError("not_changed", "모든 칸을 채웠지만 \(fields[index].ref)의 선택이 풀렸습니다. snapshot으로 확인하고 다시 고르세요.")
             }
         }
         return try await call.changes(in: tab, since: before)

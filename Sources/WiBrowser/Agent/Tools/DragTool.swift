@@ -20,7 +20,7 @@ enum DragTool: Tool {
             let (ends, permit) = try await call.aim(with: permit, at: points)
             async let cursor: Void = call.pointCursor(in: tab, at: ends[1], box: nil)
             try await InputDriver.drag(from: ends[0], to: ends[1], with: permit) {
-                guard let place = try? await PageReader.intent(at: ends[1], in: tab.page) else { return false }
+                guard let place = try? await PageReader.intent(at: ends[1], dragging: permit.dragged, in: tab.page) else { return false }
                 return permit.coversDrop(on: place)
             }
             await cursor

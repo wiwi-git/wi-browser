@@ -99,7 +99,11 @@ enum PageReader {
         for (token, frame) in page.frames where !frame.isMainFrame {
             guard let found = try? await run(Place.self, "({ path: __wi.path(), token: __wi.token })", in: frame, of: page) else { continue }
             // 프레임이 다른 문서로 이동했으면 도메인이 옛것이다. 새 문서는 자기 토큰으로 따로 등록된다.
-            if found.token == token, found.path == path { return frame }
+            guard found.token == token else {
+                page.frames[token] = nil
+                continue
+            }
+            if found.path == path { return frame }
         }
         throw stale
     }
@@ -146,23 +150,25 @@ enum PageReader {
         return text
     }
 
-    private struct Selection: Decodable { var error: String?; var options: [String]? }
+    private struct Selection: Decodable { var error: String?; var selected: Bool?; var options: [String]? }
 
     static func select(_ option: String, _ ref: ElementRef, in page: Page, with permit: some InputPermit) async throws {
         guard permit.webView === page.webView else { throw ToolError("denied", "다른 탭의 허가로는 조작할 수 없습니다.") }
         try await self.option(option, ref, in: page, "__wi.select(n, option)")
     }
 
-    /// 고를 수 있는 항목인지 본다. 고르지는 않는다.
-    static func checkOption(_ option: String, _ ref: ElementRef, in page: Page) async throws {
+    /// 고를 수 있는 항목인지 보고, 지금 골라져 있는지 돌려준다. 고르지는 않는다.
+    @discardableResult
+    static func checkOption(_ option: String, _ ref: ElementRef, in page: Page) async throws -> Bool {
         try await self.option(option, ref, in: page, "__wi.hasOption(n, option)")
     }
 
-    private static func option(_ option: String, _ ref: ElementRef, in page: Page, _ expression: String) async throws {
+    @discardableResult
+    private static func option(_ option: String, _ ref: ElementRef, in page: Page, _ expression: String) async throws -> Bool {
         let (_, frame) = try await target(ref, in: page)
         let result = try await run(Selection.self, expression, ["n": ref.number, "option": option], in: frame, of: page)
         switch result.error {
-        case nil: return
+        case nil: return result.selected == true
         case "stale_ref": throw stale
         case "not_select": throw ToolError("not_select", "드롭다운이 아닙니다. click으로 열고 항목을 고르세요.")
         case "disabled": throw ToolError("disabled", "지금은 바꿀 수 없는 드롭다운입니다.")
@@ -226,10 +232,13 @@ enum PageReader {
     private struct Hit: Decodable { var frame: Int?; var x: Double?; var y: Double?; var intent: Intent? }
 
     /// 그 좌표를 누르면 반응할 요소. 프레임 안까지 따라 들어간다.
-    static func intent(at point: CGPoint, in page: Page) async throws -> Intent {
+    /// `dragged`를 주면 그것을 끌고 있는 중으로 보고, 그 아래에 있는 놓을 곳을 찾는다.
+    static func intent(at point: CGPoint, dragging dragged: Intent? = nil, in page: Page) async throws -> Intent {
         var point = point
         return try await follow(page) { frame in
-            let hit = try await run(Hit.self, "__wi.at(x, y)", ["x": point.x, "y": point.y], in: frame, of: page)
+            let hit = try await run(
+                Hit.self, "__wi.at(x, y, token, dragged)",
+                ["x": point.x, "y": point.y, "token": dragged?.document ?? "", "dragged": dragged?.number ?? 0], in: frame, of: page)
             point = CGPoint(x: hit.x ?? 0, y: hit.y ?? 0)
             return hit
         }

@@ -228,4 +228,48 @@ extension BrowserTests {
         ]])
         #expect(try await script(session, "return a.value + b.value") == "서울서초구", "\(filled.text)")
     }
+
+    @Test func 이름_없는_버튼이_위험해지면_묻는다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <button class=archive style="width:60px;height:40px" onmouseover="this.className='delete'" onclick="o.textContent='지워짐'"></button><p id=o>없음</p>
+            """, session)
+        let number = try #require(page.firstMatch(of: /\[(e\d+)\] 버튼 ""/)).1
+        let denied = await callAnswering(.deny, router, session, "click", ["ref": String(number)])
+        #expect(denied.asked.count == 1, "\(denied.asked)")
+        #expect(try await script(session, "return o.textContent") == "없음")
+    }
+
+    @Test func 따라다니는_카드도_제자리에_놓는다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <style>.c,section{width:220px;height:40px;background:#ddd;margin:4px}</style>
+            <div class=c role=button aria-label=카드 id=card>할 일 1 <button>삭제</button></div>
+            <div class=c id=row><span id=text>할 일 2</span> <button>삭제</button></div>
+            <section id=keep>보관함</section><section id=trash><span id=label>휴지통</span></section><p id=o>없음</p>
+            <script>let down = null;
+            card.onpointerdown = e => { down = e; label.textContent = '놓으면 삭제'; };
+            addEventListener('pointermove', e => { if (down) card.style.transform = `translate(${e.clientX - down.clientX}px, ${e.clientY - down.clientY}px)`; });
+            addEventListener('pointerup', e => { if (!down) return; down = null; card.style.transform = ''; label.textContent = '휴지통';
+              const place = document.elementsFromPoint(e.clientX, e.clientY).find(n => ['row', 'keep', 'trash'].includes(n.id)); if (place) o.textContent = place.id; });</script>
+            """, session)
+        func drag(to selector: String) async throws -> (asked: [String], text: String) {
+            _ = await call(router, session, "screenshot")
+            let start = try await center(session, "#card"), end = try await center(session, selector)
+            return await callAnswering(.allow, router, session, "drag", [
+                "x": Double(start.x), "y": Double(start.y), "to_x": Double(end.x), "to_y": Double(end.y),
+            ])
+        }
+        // 삭제 버튼이 달린 카드와 행은 휴지통이 아니다.
+        for (selector, place) in [("#text", "row"), ("#keep", "keep")] {
+            let moved = try await drag(to: selector)
+            #expect(moved.asked.isEmpty, "\(moved.asked)")
+            #expect(try await script(session, "return o.textContent") == place, "\(moved.text)")
+        }
+        // 카드가 휴지통을 가려도, 승인했으면 놓는다.
+        let thrown = try await drag(to: "#label")
+        #expect(thrown.asked.count == 1, "\(thrown.asked)")
+        #expect(try await script(session, "return o.textContent") == "trash", "\(thrown.text)")
+        _ = page
+    }
 }

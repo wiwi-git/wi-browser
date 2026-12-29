@@ -107,8 +107,9 @@ struct ToolCall {
         try await InputDriver.click(at: points[0], with: permit)
         for nth in 1..<count {
             // 첫 번째 클릭이 그 자리에 다른 버튼을 띄웠을 수 있다.
-            guard permit.covers(try await PageReader.intents(at: points, in: permit.tab.page)) else {
-                throw ToolError("stale_ref", "첫 번째 클릭으로 그 자리가 바뀌어 두 번째는 누르지 않았습니다. snapshot을 다시 호출하세요.")
+            let now = try? await PageReader.intents(at: points, in: permit.tab.page)
+            guard let now, permit.covers(now) else {
+                throw ToolError("stale_ref", "첫 번째 클릭은 했고, 그 자리가 바뀌어 두 번째는 누르지 않았습니다. snapshot을 다시 호출하세요.")
             }
             try await InputDriver.click(at: points[0], nth: nth + 1, with: permit)
         }

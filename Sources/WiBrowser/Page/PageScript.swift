@@ -224,7 +224,8 @@ enum PageScript {
   };
   // 놓으면 지워지는 자리인지. 휴지통은 그림뿐일 때가 많아 바깥 상자의 id와 class까지 본다.
   const isTrash = hit => {
-    let near = ownLabel(hit);
+    // 삭제 버튼이 달린 카드나 행은 휴지통이 아니다.
+    let near = hit?.querySelector?.('button,a[href],[role=button]') ? '' : ownLabel(hit);
     for (let n = hit, i = 0; n && n !== document.body && i < 4; n = parentOf(n)) {
       if (n.nodeType !== 1) continue;
       i++;
@@ -233,10 +234,11 @@ enum PageScript {
     near = near.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ');
     return /휴지통|쓰레기통|삭제|🗑|\b(trash|trashcan|recycle|delete|remove|discard)\b/iu.test(near);
   };
-  // `under`는 그 자리에 겹쳐 있는 요소들. 끄는 동안에는 따라다니는 그림이 휴지통을 가린다.
+  // `under`는 그 자리에 겹쳐 있는 요소들. 끄는 동안에는 따라다니는 그림이 휴지통을 가리기도 한다.
   const intentOf = (hit, under = []) => {
     const { el, ...intent } = targetOf(hit);
-    return { ...intent, trash: [hit, ...under].some(isTrash), document: W.token, number: el ? numberOf(el) : 0 };
+    return { ...intent, trash: [hit, ...under].some(isTrash), document: W.token, number: el ? numberOf(el) : 0,
+      under: under.map(e => targetOf(e).el).filter(Boolean).map(numberOf) };
   };
   const targetOf = hit => {
     let el = null;
@@ -296,7 +298,7 @@ enum PageScript {
     if (!found || found.disabled) return { error: 'no_option', options: all.filter(o => !o.disabled).slice(0, 50).map(o => squash(o.label)) };
     return { el, all, found };
   };
-  W.hasOption = (n, wanted) => { const { error, options } = findOption(n, wanted); return { error, options }; };
+  W.hasOption = (n, wanted) => { const { error, options, found } = findOption(n, wanted); return { error, options, selected: !!found?.selected }; };
   W.select = (n, wanted) => {
     const { error, options, el, all, found } = findOption(n, wanted);
     if (error) return { error, options };
@@ -328,10 +330,14 @@ enum PageScript {
   // --- 좌표 ---
   const origin = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { x: r.left + el.clientLeft + parseFloat(s.paddingLeft), y: r.top + el.clientTop + parseFloat(s.paddingTop) }; };
   W.frameOrigin = i => { const el = frameElement(i); return el ? origin(el) : { error: 'stale_ref' }; };
-  W.at = (x, y) => {
-    const el = deepElementAt(x, y);
+  // `dragged`는 끌고 있는 요소. 마우스를 따라다녀도 놓을 곳이 아니므로 뺀다.
+  W.at = (x, y, token, dragged) => {
+    const moving = token === W.token && dragged ? elementOf(dragged) : null;
+    const stack = token ? document.elementsFromPoint(x, y).filter(e => !moving || !contains(moving, e)) : [];
+    let el = deepElementAt(x, y);
+    if (moving && el && contains(moving, el)) el = stack[0] || null;
     if (el && /^i?frame$/.test(el.localName)) { const o = origin(el); return { frame: frameIndex(el), x: x - o.x, y: y - o.y }; }
-    return { intent: intentOf(el, document.elementsFromPoint(x, y).slice(0, 8)) };
+    return { intent: intentOf(el, stack.filter(e => !contains(e, el)).slice(0, 8)) };
   };
   W.rect = n => {
     const el = elementOf(n);

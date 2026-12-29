@@ -17,17 +17,24 @@ struct Authorization: InputPermit {
     /// 허가를 받은 뒤 요소가 바뀌었어도 그대로 해도 되는지. 위험하지 않은 변화만 넘어간다.
     @MainActor
     func covers(_ now: [Intent]) -> Bool {
-        Self.same(now, targets) || now.map(\.document) == targets.map(\.document) && Risk.of(now, act) == nil
+        Self.same(now, targets, act) || now.map(\.document) == targets.map(\.document) && Risk.of(now, act) == nil
     }
 
     /// 끌던 것을 지금 그 자리에 놓아도 되는지. 끌기 시작하면 휴지통이 나타나는 페이지가 있다.
     @MainActor
     func coversDrop(on now: Intent) -> Bool {
-        guard let place = targets.last else { return false }
-        return now.isSame(as: place) || now.document == place.document && Risk.drop(now) == nil
+        guard let place = targets.last, now.document == place.document else { return false }
+        guard let risk = Risk.drop(now) else { return true }
+        // 사용자가 승인한 바로 그 자리다. 끄는 것에 가렸거나 "놓으면 삭제"처럼 글만 바뀌었을 수 있다.
+        return Risk.drop(place) == risk && ([now.number] + now.under).contains(place.number)
     }
+    var dragged: Intent? { targets.first }
 
-    fileprivate static func same(_ a: [Intent], _ b: [Intent]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { $0.isSame(as: $1) } }
+    /// 이름 없는 버튼은 class로 위험을 판별하므로 위험도 같아야 한다.
+    @MainActor
+    fileprivate static func same(_ a: [Intent], _ b: [Intent], _ act: Risk.Act) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { $0.isSame(as: $1) } && Risk.of(a, act) == Risk.of(b, act)
+    }
 }
 
 /// 모든 도구 호출이 지나는 권한 검사. AI나 브리지가 보낸 값으로는 허용되지 않는다.
@@ -73,7 +80,7 @@ final class PolicyGate {
             }
             // 사이트만 허용받았으면, 기다리는 동안 버튼이 바뀌었을 수 있으니 처음부터 다시 본다.
             if risk == nil { continue }
-            guard tab.page.host == top, Authorization.same(try await read(), targets) else {
+            guard tab.page.host == top, Authorization.same(try await read(), targets, act) else {
                 throw Self.changed
             }
             tab.ai?.lastApproval = .now
@@ -137,7 +144,7 @@ final class PolicyGate {
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
         let answer = try await ask(session, "\(session.label)이(가) \(host)에 파일을 올리려고 합니다", "\(file.url.path) (\(size))\n" + Self.describe([target], .click))
         if answer == .deny { throw ToolError("denied", "사용자가 파일 업로드를 허용하지 않았습니다. 다른 방법으로 시도하지 마세요.") }
-        guard try await read().isSame(as: target) else { throw Self.changed }
+        guard Authorization.same([try await read()], [target], .click) else { throw Self.changed }
         return Authorization(tab, .click, [target])
     }
 
