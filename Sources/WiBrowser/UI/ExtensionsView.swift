@@ -102,16 +102,17 @@ struct ExtensionsView: View {
 
     /// 목록의 라이선스에 따라 출처와, 바꿔 쓴다는 것을 밝힌다.
     private var filters: some View {
-        let isUpdating = extensions.filters.contains(where: \.isUpdating)
+        let updater = extensions.adBlock
         return VStack(alignment: .leading, spacing: 2) {
-            ForEach(extensions.filters) { list in
+            ForEach(updater.lists) { list in
                 Text("\(list.source.name) · \(list.date.map { "\($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "아직 받지 않음")")
                 Text(.init("출처: [\(list.source.author)](\(list.source.home)) · [\(list.source.license)](\(list.source.licensePage))"))
                 if let problem = list.problem { Text(problem).foregroundStyle(.red) }
             }
+            if let problem = updater.problem { Text(problem).foregroundStyle(.red) }
             HStack(spacing: 6) {
                 Text("앱에 맞는 규칙으로 바꿔 씁니다.")
-                Button(isUpdating ? "받는 중…" : "지금 받기") { Task { await extensions.refreshFilters(force: true) } }.buttonStyle(.link).disabled(isUpdating)
+                Button(updater.isUpdating ? "받는 중…" : "지금 받기") { Task { await extensions.refreshFilters(force: true) } }.buttonStyle(.link).disabled(updater.isUpdating)
             }
         }
         .font(.caption).foregroundStyle(.secondary)
@@ -130,7 +131,11 @@ struct ExtensionsView: View {
                 Text("특별한 권한을 요구하지 않습니다.")
             } else {
                 Text("이 확장이 할 수 있는 일:")
-                ForEach(item.access, id: \.self) { Label($0, systemImage: "exclamationmark.circle").fixedSize(horizontal: false, vertical: true) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(item.access, id: \.self) { Label($0, systemImage: "exclamationmark.circle").fixedSize(horizontal: false, vertical: true) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 150)
             }
             Text("만든 사람을 믿을 수 있을 때만 추가하세요. 앱은 확장의 안전을 검사하지 않습니다.").font(.callout)
             HStack {

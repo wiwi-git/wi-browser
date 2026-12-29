@@ -33,9 +33,8 @@ struct FilterSource: Sendable, Identifiable {
 final class FilterList: Identifiable {
     let source: FilterSource
     private(set) var date: Date?
-    private(set) var isUpdating = false
     private(set) var problem: String?
-    @ObservationIgnored let path: String
+    @ObservationIgnored private let path: String
     @ObservationIgnored var download: @Sendable (URL) async throws -> Data = FilterList.fetch
     @ObservationIgnored var minimum: Int
     @ObservationIgnored private let paths: AppPaths
@@ -48,24 +47,20 @@ final class FilterList: Identifiable {
         date = Self.modified(path)
     }
 
+    var text: String? { try? String(contentsOfFile: path, encoding: .utf8) }
     var isStale: Bool { date.map { Date.now.timeIntervalSince($0) > source.days * 24 * 3600 } ?? true }
 
     /// 새 목록을 받아 보관한다. 받지 못하면 쓰던 것을 그대로 둔다.
-    func update() async -> Bool {
-        guard !isUpdating else { return false }
-        isUpdating = true
-        defer { isUpdating = false }
+    func update() async {
         do {
             let data = try await download(source.url)
-            guard try await Self.count(data) >= minimum else { throw ExtensionPackage.Problem("받은 파일이 광고 목록이 아닙니다.") }
+            guard try await Self.count(data) >= minimum else { throw ExtensionProblem("받은 파일이 광고 목록이 아닙니다.") }
             try paths.prepare()
             try data.write(to: URL(filePath: path), options: .atomic)
             date = Self.modified(path)
             problem = nil
-            return true
         } catch {
             problem = "\(source.name) 목록을 받지 못했습니다. \(error.localizedDescription)"
-            return false
         }
     }
 
@@ -88,7 +83,7 @@ final class FilterList: Identifiable {
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url?.scheme == "https", data.count < 20_000_000 else {
-            throw ExtensionPackage.Problem("서버가 목록을 주지 않았습니다.")
+            throw ExtensionProblem("서버가 목록을 주지 않았습니다.")
         }
         return data
     }

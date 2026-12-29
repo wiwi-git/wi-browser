@@ -17,6 +17,8 @@ protocol TabRules: AnyObject {
     var usesCertificateExceptions: Bool { get }
     /// ⌘클릭과 가운데 클릭으로 새 탭을 여는지.
     var opensLinksInNewTab: Bool { get }
+    /// 확장 프로그램의 페이지를 열 수 있는지.
+    var allowsExtensionPages: Bool { get }
     var mediaPermission: WKPermissionDecision { get }
 
     func allows(_ url: URL) -> Bool

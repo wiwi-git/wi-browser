@@ -19,7 +19,12 @@ extension TabEvents: WKNavigationDelegate {
         if isRepeat, action.request.httpMethod == "POST", !tab.rules.allowsResubmission() { return .cancel }
         if action.shouldPerformDownload { return await tab.rules.allowsDownload(url) ? .download : .cancel }
         let clicked = action.navigationType == .linkActivated
-        if url.scheme == "webkit-extension", tab.rules.belongsToUser { return .allow }
+        if tab.isExtensionPage, action.targetFrame?.isMainFrame == true, url.recordable != nil {
+            // 확장의 페이지를 연 웹뷰로는 웹 주소를 열 수 없다.
+            store?.open(url, select: true)
+            return .cancel
+        }
+        if url.isExtensionPage { return tab.rules.allowsExtensionPages ? .allow : .cancel }
         guard ["http", "https", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "") else {
             tab.rules.openExternally(url, clicked: clicked)
             return .cancel

@@ -9,6 +9,7 @@ public struct AppPaths: Sendable {
 
     public init(testDirectory: String? = ProcessInfo.processInfo.environment["WI_BROWSER_TEST_DIR"]) {
         isTest = testDirectory != nil
+        testStore = isTest ? ProcessInfo.processInfo.environment["WI_BROWSER_TEST_STORE"].flatMap(UUID.init) : nil
         support = testDirectory ?? NSHomeDirectory() + "/Library/Application Support/WiBrowser"
         downloads = testDirectory.map { $0 + "/downloads" } ?? NSHomeDirectory() + "/Downloads"
     }
@@ -16,9 +17,8 @@ public struct AppPaths: Sendable {
     /// AI 앱의 설정을 찾는 홈 폴더. 테스트에서는 사용자의 설정을 건드리지 않는다.
     public var home: String { isTest ? support + "/home" : NSHomeDirectory() }
     public var socket: String { support + "/control.sock" }
-    public var testStore: UUID? {
-        isTest ? ProcessInfo.processInfo.environment["WI_BROWSER_TEST_STORE"].flatMap(UUID.init) : nil
-    }
+    /// 재실행을 시험할 때만 쓰는 저장소.
+    public var testStore: UUID?
     public var permissions: String { support + "/permissions.json" }
     public var activity: String { support + "/activity" }
     public var tabs: String { support + "/tabs.json" }

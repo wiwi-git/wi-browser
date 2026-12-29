@@ -5,7 +5,7 @@ import WiProtocol
 
 /// 표준 웹 확장을 추가하고, 켜고, 지운다. 실행은 WebKit이 맡는다. 근거: ADR 0005.
 ///
-/// 사용자가 추가한 확장은 사용자의 탭에서만 돈다. AI 탭의 화면을 바꿔 승인을 속일 수 있기 때문이다.
+/// 사용자가 추가한 확장은 개인 프로필의 탭에서만 돈다. AI 탭의 화면을 바꿔 승인을 속일 수 있기 때문이다.
 @MainActor @Observable
 final class Extensions: NSObject {
     struct Item: Identifiable {
@@ -38,7 +38,7 @@ final class Extensions: NSObject {
     @ObservationIgnored var showPopup: (NSPopover) -> Void = { _ in }
     @ObservationIgnored weak var store: TabStore? { didSet { windows.values.forEach { $0.store = store } } }
 
-    let filters: [FilterList]
+    let adBlock: AdBlockUpdater
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: PrivateFile<[Saved]>
@@ -49,20 +49,23 @@ final class Extensions: NSObject {
 
     init(paths: AppPaths) {
         self.paths = paths
-        filters = FilterSource.all.map { FilterList($0, paths: paths) }
+        adBlock = AdBlockUpdater(paths: paths, folder: URL(filePath: paths.extensions).appending(path: AdBlock.id, directoryHint: .isDirectory))
         file = PrivateFile(path: paths.extensions + ".json", paths: paths)
         super.init()
-        for profile in [Profile.personal, .ai] {
-            let controller = WKWebExtensionController(configuration: profile.extensionStorage(paths))
-            controller.delegate = self
-            controllers[profile] = controller
-            windows[profile] = ExtensionWindow(profile)
-        }
     }
 
     /// 웹뷰를 만들기 전에 불러야 한다.
     func install(in configuration: WKWebViewConfiguration, _ profile: Profile) {
-        configuration.webExtensionController = controllers[profile]
+        let storage = profile.extensionStorage(paths), page = storage.webViewConfiguration ?? WKWebViewConfiguration()
+        page.applicationNameForUserAgent = configuration.applicationNameForUserAgent
+        storage.webViewConfiguration = page
+        // 확장도 그 프로필의 로그인을 쓴다. 정하지 않으면 앱의 탭과 상관없는 저장소를 본다.
+        storage.defaultWebsiteDataStore = configuration.websiteDataStore
+        let controller = WKWebExtensionController(configuration: storage)
+        controller.delegate = self
+        controllers[profile] = controller
+        windows[profile] = ExtensionWindow(profile)
+        configuration.webExtensionController = controller
     }
 
     // MARK: 시작과 저장
@@ -71,9 +74,10 @@ final class Extensions: NSObject {
     func start() async {
         var saved = file.read() ?? []
         if !saved.contains(where: { $0.id == AdBlock.id }) { saved.insert(Saved(id: AdBlock.id, isEnabled: true), at: 0) }
-        // 목록을 바꾸는 데 시간이 걸리므로, 앱도 목록도 그대로면 지난번에 만든 것을 쓴다.
-        if (try? String(contentsOf: stampFile, encoding: .utf8)) != stamp { await rebuildAdBlock() }
-        items = saved.map { Item(id: $0.id, name: "확장 프로그램", isEnabled: $0.isEnabled) }
+        // 기다리는 동안 추가한 확장이 지난 목록을 덮어쓰지 않도록 먼저 채운다.
+        items = saved.map { Item(id: $0.id, name: "확장 프로그램", isEnabled: $0.isEnabled) } + items
+        removeLeftovers()
+        if let files = await adBlock.newFiles() { await replaceAdBlock(with: files) }
         for (profile, window) in windows {
             controllers[profile]?.didOpenWindow(window)
             controllers[profile]?.didFocusWindow(window)
@@ -90,33 +94,17 @@ final class Extensions: NSObject {
 
     // MARK: 광고 목록
 
-    private var stampFile: URL { folder(AdBlock.id).appending(path: "stamp") }
-    private var stamp: String {
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", made = Bundle.main.executableURL.flatMap {
-            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970
-        }
-        return "\(build) \(made ?? 0) \(filters.map { $0.date?.timeIntervalSince1970 ?? 0 })"
+    private func replaceAdBlock(with files: [String: Data]) async {
+        let isLoaded = contexts[AdBlock.id] != nil
+        unload(AdBlock.id)
+        adBlock.replace(with: files)
+        if isLoaded { await load(AdBlock.id) }
     }
 
-    private func rebuildAdBlock() async {
-        do {
-            let files = try await AdBlock.files(filters.compactMap { try? String(contentsOfFile: $0.path, encoding: .utf8) })
-            let isLoaded = contexts[AdBlock.id] != nil
-            unload(AdBlock.id)
-            try AdBlock.write(files, to: folder(AdBlock.id))
-            try stamp.write(to: stampFile, atomically: true, encoding: .utf8)
-            if isLoaded { await load(AdBlock.id) }
-        } catch {
-            NSLog("광고 차단 확장을 쓰지 못했습니다: \(error)")
-        }
-    }
-
-    /// 광고 차단이 켜져 있고 목록이 낡았으면 새로 받는다. `force`는 사용자가 버튼을 눌렀을 때다.
+    /// 광고 차단이 켜져 있으면 낡은 목록을 새로 받는다. `force`는 사용자가 버튼을 눌렀을 때다.
     func refreshFilters(force: Bool = false) async {
-        guard force || items.contains(where: { $0.id == AdBlock.id && $0.isEnabled }) else { return }
-        var isChanged = false
-        for list in filters where force || list.isStale { if await list.update() { isChanged = true } }
-        if isChanged { await rebuildAdBlock() }
+        guard force || items.contains(where: { $0.isBuiltIn && $0.isEnabled }) else { return }
+        await adBlock.update(force: force) { await self.replaceAdBlock(with: $0) }
     }
 
     private func save() { file.write(items.map { Saved(id: $0.id, isEnabled: $0.isEnabled) }) }
@@ -148,7 +136,7 @@ final class Extensions: NSObject {
                 // 테스트의 저장하지 않는 프로필을 WebKit은 시크릿 창으로 본다.
                 context.hasAccessToPrivateData = paths.isTest
                 // 추가할 때 사용자가 확인한 것만 허용한다. 나중에 더 요구하는 것은 거절된다.
-                for permission in found.requestedPermissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
+                for permission in ExtensionPackage.permissions(found) { context.setPermissionStatus(.grantedExplicitly, for: permission) }
                 for pattern in found.allRequestedMatchPatterns { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
                 try controllers[profile]?.load(context)
                 contexts[id]?[profile] = context
@@ -190,6 +178,13 @@ final class Extensions: NSObject {
         }
     }
 
+    /// 확인하는 중에 앱이 꺼져 남은 것을 치운다.
+    private func removeLeftovers() {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where name.hasPrefix("staging-") {
+            try? FileManager.default.removeItem(at: root.appending(path: name))
+        }
+    }
+
     func add(_ candidate: Candidate) async throws {
         try FileManager.default.moveItem(at: candidate.folder, to: folder(candidate.id))
         discard(candidate)
@@ -205,14 +200,15 @@ final class Extensions: NSObject {
     /// 확장과, 확장이 저장한 설정을 지운다.
     func remove(_ id: String) async {
         guard id != AdBlock.id, let item = items.first(where: { $0.id == id }) else { return }
-        for (profile, context) in contexts[id] ?? [:] {
-            guard let controller = controllers[profile] else { continue }
-            let types = WKWebExtensionController.allExtensionDataTypes
-            if let record = await controller.dataRecord(ofTypes: types, for: context) { await controller.removeData(ofTypes: types, from: [record]) }
-        }
         unload(id)
         items.removeAll { $0.id == item.id }
         save()
+        // 꺼져 있던 확장도 지워야 하므로 돌고 있는 것이 아니라 저장된 기록에서 찾는다.
+        let types = WKWebExtensionController.allExtensionDataTypes
+        if let controller = controllers[.personal] {
+            let records = await controller.dataRecords(ofTypes: types).filter { $0.uniqueIdentifier == id }
+            await controller.removeData(ofTypes: types, from: records)
+        }
         try? FileManager.default.removeItem(at: folder(id))
     }
 
@@ -234,7 +230,7 @@ final class Extensions: NSObject {
     private func open(_ url: URL, _ context: WKWebExtensionContext, select: Bool) -> Tab? {
         // 확장이 자기 페이지와 웹 주소만 열게 한다.
         if url.scheme == context.baseURL.scheme, url.host() == context.baseURL.host() {
-            return context.webViewConfiguration.flatMap { store?.openExtensionPage(url, $0) }
+            return context.webViewConfiguration.flatMap { store?.openExtensionPage(url, $0, select: select) }
         }
         guard url.recordable != nil else { return nil }
         return store?.open(url, select: select)

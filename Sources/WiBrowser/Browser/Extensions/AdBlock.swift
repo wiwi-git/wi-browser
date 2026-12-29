@@ -42,15 +42,18 @@ enum AdBlock {
         // 하나가 잘못돼도 나머지는 살도록 따로 적는다.
         let css = selectors.map { selector in
             // 쉼표로 묶은 것은 앞의 조건이 모두에 걸리게 감싼다.
-            "html:not([data-wi-ads]) \(selector.contains(",") ? ":is(\(selector))" : selector) { display: none !important; }\n"
+            "html:not([AD_OFF]) \(selector.contains(",") ? ":is(\(selector))" : selector) { display: none !important; }\n"
         }.joined()
         let sites: [String: Any] = [
-            "all": selectors, "hide": found.siteSelectors, "show": found.siteExceptions.mapValues { $0.sorted() }, "none": found.unhidden.sorted(),
+            "all": selectors, "hide": found.siteSelectors, "show": found.siteExceptions.mapValues { $0.sorted() }, "none": found.withoutCommon.sorted(),
         ]
+        // 웹페이지가 이 이름을 알면 숨긴 것을 모두 되살릴 수 있어 만들 때마다 바꾼다.
+        let name = "data-" + UUID().uuidString.prefix(8).lowercased()
+        func named(_ text: String) -> Data { Data(text.replacing("AD_OFF", with: name).utf8) }
         return [
-            "manifest.json": try json(manifest(except: found.unhidden.union(found.siteExceptions.keys).sorted())), "rules.json": try json(rules),
-            "hide.css": Data(css.utf8), "sites.json": try json(sites),
-            "content.js": Data(content.utf8), "background.js": Data(background.utf8),
+            "manifest.json": try json(manifest(except: found.withoutCommon.union(found.siteExceptions.keys).sorted())), "rules.json": try json(rules),
+            "hide.css": named(css), "sites.json": try json(sites),
+            "content.js": named(content), "background.js": named(background),
             "popup.html": Data(popup.utf8), "popup.js": Data(popupScript.utf8),
         ]
     }
@@ -83,7 +86,7 @@ enum AdBlock {
 
     private static var rules: [[String: Any]] {
         // 사용자가 직접 연 페이지(main_frame)는 막지 않는다.
-        let types = ["script", "image", "sub_frame", "xmlhttprequest", "stylesheet", "font", "media", "websocket", "ping", "other"]
+        let types = FilterRules.allTypes.sorted()
         let conditions: [[String: Any]] =
             [["requestDomains": hosts, "domainType": "thirdParty"], ["requestDomains": ownHosts]] + paths.map { ["urlFilter": $0] }
         return conditions.enumerated().map { index, condition in
@@ -94,14 +97,14 @@ enum AdBlock {
         }
     }
 
-    /// 끈 사이트에서는 숨긴 칸을 다시 보인다. 프레임 안에서는 바깥 페이지의 사이트를 따른다.
+    /// 끈 사이트에서는 숨긴 칸을 다시 보인다. AD_OFF는 만들 때 정하는 이름이다. 프레임 안에서는 바깥 페이지의 사이트를 따른다.
     private static let content = """
         (() => {
           const above = location.ancestorOrigins, top = above && above.length ? above[above.length - 1] : location.origin;
           let host = '';
           try { host = new URL(top).hostname; } catch {}
           chrome.storage.local.get({ off: [] }).then(({ off }) => {
-            if (off.some(h => host === h || host.endsWith('.' + h))) document.documentElement.setAttribute('data-wi-ads', '');
+            if (off.some(h => host === h || host.endsWith('.' + h))) document.documentElement.setAttribute('AD_OFF', '');
             else chrome.runtime.sendMessage({ hide: location.hostname });
           });
         })();
@@ -119,7 +122,7 @@ enum AdBlock {
             const common = shown.size && !hosts.some(h => all.none.includes(h)) ? all.all : [];
             const found = [...common, ...pick(all.hide)].filter(s => !shown.has(s));
             if (!found.length) return;
-            const css = found.map(s => `html:not([data-wi-ads]) ${s.includes(',') ? `:is(${s})` : s} { display: none !important; }`).join('\\n');
+            const css = found.map(s => `html:not([AD_OFF]) ${s.includes(',') ? `:is(${s})` : s} { display: none !important; }`).join('\\n');
             chrome.scripting.insertCSS({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, css, origin: 'USER' });
           });
         });

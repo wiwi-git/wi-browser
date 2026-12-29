@@ -405,6 +405,18 @@ def leaving(m, folder, env, port):
         check("AI 앱이 끝나면 브리지도 끝남", False)
 
 
+def second_launch(m, folder, env):
+    """같은 폴더로 앱을 한 번 더 켠다. 먼저 켠 앱의 파일과 연결을 건드리지 않고 끝나야 한다."""
+    m.call("tabs", action="list")
+    stamp = Path(folder) / "extensions/adblock/stamp"
+    stamp.unlink()  # 앱이 새 버전이라 규칙을 다시 만들어야 하는 상황
+    other = subprocess.run([APP / "WiBrowser"], env=env, capture_output=True, text=True, timeout=20)
+    check("두 번째로 켠 앱은 바로 끝남", other.returncode == 1 and "already_running" in other.stderr, other)
+    check("먼저 켠 앱의 확장 파일을 바꾸지 않음", not stamp.exists())
+    out, err = MCP(env).call("tabs", action="list")
+    check("먼저 켠 앱에 계속 연결됨", not err, out)
+
+
 def restart():
     store = str(uuid.uuid4()).upper()
     port = serve()
@@ -412,10 +424,12 @@ def restart():
         session(lambda m, *_: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie-set"), [], WI_BROWSER_TEST_STORE=store)
         out = session(lambda m, *_: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie"), [], WI_BROWSER_TEST_STORE=store)
         check("재실행 후 로그인 쿠키 유지", "login=kept" in out[0], out)
+        session(second_launch, [], WI_BROWSER_TEST_STORE=store)
     finally:
         # 이 시험을 위해 만든 저장소만 지운다.
         bundle = plistlib.loads((APP.parent / "Info.plist").read_bytes())["CFBundleIdentifier"]
-        shutil.rmtree(Path.home() / "Library/WebKit" / bundle / "WebsiteDataStore" / store, ignore_errors=True)
+        for kind in ["WebsiteDataStore", "WebExtensions"]:
+            shutil.rmtree(Path.home() / "Library/WebKit" / bundle / kind / store, ignore_errors=True)
 
 
 def main():

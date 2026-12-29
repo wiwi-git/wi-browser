@@ -10,6 +10,7 @@ final class UserTabRules: TabRules {
     let belongsToUser = true
     let usesCertificateExceptions = true
     let opensLinksInNewTab = true
+    let allowsExtensionPages = true
     let mediaPermission = WKPermissionDecision.prompt
 
     func allows(_ url: URL) -> Bool { true }

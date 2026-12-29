@@ -6,11 +6,17 @@ import WiProtocol
 final class ControlServer: Sendable {
     private let router: ToolRouter
 
-    init(router: ToolRouter) { self.router = router }
+    /// 탭을 복원하기 전에 온 요청은 끝날 때까지 기다린다.
+    private let ready: Task<Void, Never>
+
+    init(router: ToolRouter, ready: Task<Void, Never>) {
+        self.router = router
+        self.ready = ready
+    }
 
     func start() throws {
         let listener = try ControlSocket.listen()
-        Thread.detachNewThread { [router] in
+        Thread.detachNewThread { [router, ready] in
             var count = 0
             while true {
                 let fd = accept(listener, nil, nil)
@@ -22,12 +28,12 @@ final class ControlServer: Sendable {
                 count += 1
                 let id = count
                 let socket = LineSocket(fd: fd)
-                Thread.detachNewThread { Self.serve(socket, id: id, router: router) }
+                Thread.detachNewThread { Self.serve(socket, id: id, router: router, ready: ready) }
             }
         }
     }
 
-    private static func serve(_ socket: LineSocket, id: Int, router: ToolRouter) {
+    private static func serve(_ socket: LineSocket, id: Int, router: ToolRouter, ready: Task<Void, Never>) {
         let program = socket.peerParent ?? ""
         let session = DispatchQueue.main.sync {
             MainActor.assumeIsolated {
@@ -45,6 +51,7 @@ final class ControlServer: Sendable {
                     try? socket.send(ToolResponse(id: 0, text: "bad_request: 요청을 읽지 못했습니다.", isError: true))
                     return
                 }
+                await ready.value
                 try? socket.send(await router.handle(request, session: session))
             }
             done.wait()

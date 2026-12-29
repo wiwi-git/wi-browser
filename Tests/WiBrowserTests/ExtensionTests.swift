@@ -27,13 +27,15 @@ extension BrowserTests {
         (try? await tab.webView.evaluateJavaScript(script)) as? String ?? "nil"
     }
 
-    /// 광고를 부르는 페이지. 실제 광고 서버에는 닿지 않도록, 막히지 않으면 연결이 바로 끊기는 주소를 쓴다.
     private func adPage() async throws -> TestServer {
-        try await TestServer(["/": (html, """
-            <title>글</title><ins class=adsbygoogle id=ad style="display:block;height:90px">광고</ins><p>본문</p>
-            <script>window.states = []; const s = document.createElement('script');
-            s.onerror = () => states.push('blocked'); s.src = 'https://ad.daum.net:1/x.js'; document.head.append(s);</script>
-            """)])
+        try await TestServer(["/": (html, "<title>글</title><ins class=adsbygoogle id=ad style=\"display:block;height:90px\">광고</ins><p>본문</p>")])
+    }
+
+    /// 새 문서가 다 열릴 때까지 기다린다.
+    private func reload(_ tab: Tab) async {
+        _ = try? await tab.webView.evaluateJavaScript("window.isOld = 1")
+        tab.webView.reload()
+        for _ in 0..<100 where await value(tab, "String(window.isOld) + document.readyState") != "undefinedcomplete" { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     @Test func 광고_차단은_내_탭과_AI_탭에서_돌고_끌_수_있다() async throws {
@@ -48,8 +50,7 @@ extension BrowserTests {
         #expect(await value(ai, "getComputedStyle(ad).display") == "none")
 
         await extensions.setEnabled(AdBlock.id, false)
-        mine.webView.reload()
-        try await Task.sleep(for: .seconds(1))
+        await reload(mine)
         #expect(await value(mine, "getComputedStyle(ad).display") == "block")
         // 끈 것은 다시 켜도 이어진다.
         let again = Extensions(paths: paths)
@@ -59,21 +60,26 @@ extension BrowserTests {
 
     @Test func 광고_서버의_요청을_막는다() async throws {
         await extensions.start()
-        let ads = try await TestServer(["/kas/x.js": ("Content-Type: text/javascript", "window.adLoaded = 1"), "/ok.js": ("Content-Type: text/javascript", "window.okLoaded = 1")])
+        let ads = try await TestServer(["/kas/x.js": ("Content-Type: text/javascript", "window.adLoaded = 1"), "/page": (html, "<title>광고 회사</title><script src='/ok.js'></script>"), "/ok.js": ("Content-Type: text/javascript", "window.okLoaded = (window.okLoaded || 0) + 1")])
         // 규칙은 그대로 두고 주소만 시험 서버로 바꾼 확장으로, 막는 것과 막지 않는 것을 함께 본다.
         let folder = FileManager.default.temporaryDirectory.appending(path: "ads-" + UUID().uuidString)
         try AdBlock.write(await AdBlock.files([]), to: folder)
         let rules = folder.appending(path: "rules.json")
         let text = try String(contentsOf: rules, encoding: .utf8)
         #expect(text.contains("doubleclick.net") && text.contains("||t1.daumcdn.net/kas/"))
-        try text.replacing("||t1.daumcdn.net/kas/", with: "||localhost^*/kas/").write(to: rules, atomically: true, encoding: .utf8)
+        // 서버 이름으로 막는 규칙은 /kas/가 아닌 주소로 따로 본다.
+        try text.replacing("||t1.daumcdn.net/kas/", with: "||localhost^*/kas/").replacing("\"doubleclick.net\"", with: "\"blocked.localhost\"").write(to: rules, atomically: true, encoding: .utf8)
         try await extensions.add(extensions.prepare(folder))
         let base = ads.url("").absoluteString.replacing("127.0.0.1", with: "localhost")
-        let server = try await TestServer(["/": (html, "<title>글</title><script src='\(base)/kas/x.js'></script><script src='\(base)/ok.js'></script>")])
+        let server = try await TestServer(["/": (html, "<title>글</title><script src='\(base)/kas/x.js'></script><script src='\(base)/ok.js'></script><script src='\(base.replacing("localhost", with: "blocked.localhost"))/ok.js'></script>")])
         let mine = store.selected!
         mine.webView.load(URLRequest(url: server.url("/")))
         await eventually("열림") { mine.title == "글" && !mine.isLoading }
         #expect(await value(mine, "String(window.adLoaded) + window.okLoaded") == "undefined1")
+        // 그 서버의 페이지를 직접 열면 막지 않는다.
+        mine.webView.load(URLRequest(url: URL(string: base.replacing("localhost", with: "blocked.localhost") + "/page")!))
+        await eventually("직접 열림") { mine.title == "광고 회사" && !mine.isLoading }
+        #expect(await value(mine, "String(window.okLoaded)") == "1")
         withExtendedLifetime(ads) {}
     }
 
@@ -128,6 +134,11 @@ extension BrowserTests {
         ~127.0.0.1,~own.example##.common
         ##.pair-a,.pair-b
         /track/$domain=한글.example
+        a.example#@##promo
+        a.example,~b.a.example##.mixed
+        ##.broken[x
+        ||doc.example^$document
+        /Case/x$match-case
         @@||hide.example^$generichide
         """
     }
@@ -137,19 +148,22 @@ extension BrowserTests {
         #expect(list.hosts.values.flatMap { $0 }.sorted() == ["own.example"])
         #expect(list.selectors == [".generic-ad", #"a[href^="https://ads.example/"]"#, ".common", ".pair-a,.pair-b"])
         #expect(list.siteSelectors["127.0.0.1"] == [".site-ad", ".kept"] && list.siteSelectors["other.example"] == [".kept"])
-        #expect(list.unhidden == ["hide.example"])
-        #expect(list.siteExceptions == ["127.0.0.1": [".kept", ".common"], "own.example": [".common"]])
+        #expect(list.withoutCommon == ["hide.example"])
+        #expect(list.siteExceptions == ["127.0.0.1": [".kept", ".common"], "own.example": [".common"], "a.example": ["#promo"], "b.a.example": [".mixed"]])
+        #expect(list.siteSelectors["a.example"] == [".mixed"])
         // 못 옮기는 사이트에만 걸린 규칙이 모든 사이트에 걸리면 안 된다.
         #expect(!list.patterns.contains { $0.filter == "/track/" })
         let conditions = list.rules(from: 5).map { $0["condition"] as! [String: Any] }
         let banner = try #require(conditions.first { $0["urlFilter"] as? String == "/banner/*/ad-" })
         #expect(banner["resourceTypes"] as? [String] == ["image"] && banner["initiatorDomains"] as? [String] == ["a.example"])
         #expect(banner["excludedInitiatorDomains"] as? [String] == ["b.a.example"])
+        #expect(banner["isUrlFilterCaseSensitive"] as? Bool == false)
+        #expect(conditions.contains { $0["urlFilter"] as? String == "/Case/x" && $0["isUrlFilterCaseSensitive"] as? Bool == true })
         let own = try #require(conditions.first { $0["requestDomains"] as? [String] == ["own.example"] })
         #expect(own["domainType"] as? String == "firstParty" && own["resourceTypes"] as? [String] == ["script"])
         #expect(!conditions.contains { ($0["resourceTypes"] as? [String])?.contains("main_frame") == true })
         // 옮길 수 없는 줄은 버린다.
-        #expect(!conditions.contains { ["x.example", "ads.example"].contains(($0["requestDomains"] as? [String])?.first) })
+        #expect(!conditions.contains { ["x.example", "ads.example", "doc.example"].contains(($0["requestDomains"] as? [String])?.first) })
         #expect(Set(list.rules(from: 5).map { $0["id"] as! Int }).count == conditions.count)
     }
 
@@ -170,22 +184,23 @@ extension BrowserTests {
             return await value(mine, "[window.ad, window.good, ...[a, b, c, d, e].map(x => getComputedStyle(x).display)].join()")
         }
         #expect(try await state() == "1,1,block,block,block,block,block")
-        #expect(extensions.filters.map(\.source.id) == ["easylist", "youslist"])
-        extensions.filters[0].minimum = 5
-        extensions.filters[0].download = { _ in Data(sample.utf8) }
+        #expect(extensions.adBlock.lists.map(\.source.id) == ["easylist", "youslist"])
+        extensions.adBlock.lists[0].minimum = 5
+        extensions.adBlock.lists[0].download = { _ in Data(sample.utf8) }
         // 하나를 받지 못해도 다른 목록은 쓴다.
-        extensions.filters[1].download = { _ in throw URLError(.notConnectedToInternet) }
+        extensions.adBlock.lists[1].download = { _ in throw URLError(.notConnectedToInternet) }
         await extensions.refreshFilters()
-        #expect(extensions.filters[0].problem == nil && !extensions.filters[0].isStale)
-        #expect(extensions.filters[1].problem?.contains("YousList") == true && extensions.filters[1].isStale)
+        #expect(extensions.adBlock.lists[0].problem == nil && !extensions.adBlock.lists[0].isStale)
+        #expect(extensions.adBlock.lists[1].problem?.contains("YousList") == true && extensions.adBlock.lists[1].isStale)
         // WebKit은 새 규칙을 뒤에서 준비한다. 그 1초쯤 사이에 연 페이지에는 적용되지 않는다.
         try await Task.sleep(for: .seconds(2))
         #expect(try await state() == ",1,none,block,block,none,none")
 
         // 이상한 것을 받으면 쓰던 목록을 그대로 쓴다.
-        extensions.filters[0].download = { _ in Data("<html>점검 중</html>".utf8) }
+        extensions.adBlock.lists[0].download = { _ in Data("<html>점검 중</html>".utf8) }
         await extensions.refreshFilters(force: true)
-        #expect(extensions.filters[0].problem?.contains("광고 목록이 아닙니다") == true)
+        #expect(extensions.adBlock.lists[0].problem?.contains("광고 목록이 아닙니다") == true)
+        #expect(extensions.adBlock.lists[0].text == sample)
         #expect(try await state() == ",1,none,block,block,none,none")
         withExtendedLifetime(ads) {}
     }
@@ -213,9 +228,60 @@ extension BrowserTests {
         await extensions.remove(AdBlock.id)
         #expect(extensions.items.map(\.id) == [AdBlock.id])
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == [AdBlock.id])
-        mine.webView.reload()
-        try await Task.sleep(for: .seconds(1))
+        await reload(mine)
         #expect(await value(mine, "String(document.documentElement.dataset.ext)") == "undefined")
+    }
+
+    @Test func 보여준_권한만_주고_설정_화면은_내_탭만_본다() async throws {
+        await extensions.start()
+        let source = try makeExtension(#", "permissions": ["tabs", "cookies", "activeTab", "scripting", "nativeMessaging", "storage"], "optional_permissions": ["webNavigation"], "options_ui": {"page": "o.html"}"#)
+        try "<meta charset=utf-8><title>설정</title>".write(to: source.appending(path: "o.html"), atomically: true, encoding: .utf8)
+        let candidate = try await extensions.prepare(source)
+        #expect(candidate.access.contains { $0.contains("버튼을 누른 탭") } && candidate.access.contains { $0.contains("스크립트 실행") })
+        #expect(!ExtensionPackage.permissions(try await WKWebExtension(resourceBaseURL: source)).contains(.nativeMessaging))
+        try await extensions.add(candidate)
+
+        let server = try await TestServer(["/": ("Content-Type: text/html; charset=utf-8\r\nSet-Cookie: login=yes", "<title>글</title>")]), mine = store.selected!
+        mine.webView.load(URLRequest(url: server.url("/")))
+        await eventually("내 탭") { mine.title == "글" && !mine.isLoading }
+        let ai = agents.open(URL(string: "about:blank#secret")!, for: trusted(1))
+        extensions.openOptions(candidate.id)
+        let options = try #require(store.selected)
+        await eventually("설정 화면") { options.title == "설정" && !options.isLoading }
+        let seen = try await options.webView.callAsyncJavaScript("""
+            const tabs = await chrome.tabs.query({}), cookie = await chrome.cookies.get({ url, name: 'login' });
+            await chrome.storage.local.set({ token: 1 });
+            const more = await chrome.permissions.request({ permissions: ['webNavigation'] }).catch(() => false);
+            return [tabs.length, tabs.some(t => (t.url || '').includes('secret')), cookie && cookie.value, more].join();
+            """, arguments: ["url": server.url("/").absoluteString], contentWorld: .page) as? String
+        // 확장은 내 로그인을 볼 수 있다. AI 탭은 보이지 않고, 나중에 요구한 권한은 거절된다.
+        #expect(seen == "2,false,yes,false")
+        #expect(!ai.rules.allowsExtensionPages)
+
+        // 설정 화면에서 웹 주소로 가면 보통 탭에 연다.
+        browser.go(server.url("/").absoluteString)
+        await eventually("새 탭") { store.selected !== options && store.selected?.title == "글" }
+        #expect(store.selected?.isExtensionPage == false && options.title == "설정")
+    }
+
+    @Test func 꺼_둔_확장을_지워도_저장한_것이_남지_않는다() async throws {
+        // 메모리에만 두는 저장소에는 기록이 보이지 않아 따로 정한 저장소를 쓴다.
+        var separate = AppPaths(testDirectory: paths.support + "/stored")
+        separate.testStore = UUID()
+        let stored = Extensions(paths: separate), configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        stored.install(in: configuration, .personal)
+        let candidate = try await stored.prepare(makeExtension(#", "permissions": ["storage"]"#, script: "chrome.storage.local.set({ token: 1 }).then(() => document.title = '저장함')"))
+        try await stored.add(candidate)
+        let server = try await TestServer(["/": (html, "<title>글</title>")]), view = WKWebView(frame: .zero, configuration: configuration)
+        view.load(URLRequest(url: server.url("/")))
+        await eventually("저장함") { view.title == "저장함" }
+        let controller = try #require(configuration.webExtensionController), types = WKWebExtensionController.allExtensionDataTypes
+        func size() async -> Int { await controller.dataRecords(ofTypes: types).filter { $0.uniqueIdentifier == candidate.id }.reduce(0) { $0 + Int($1.totalSizeInBytes) } }
+        #expect(await size() > 0)
+        await stored.setEnabled(candidate.id, false)
+        await stored.remove(candidate.id)
+        #expect(await size() == 0)
     }
 
     @Test func 압축한_확장도_받고_이상한_것은_거절한다() async throws {

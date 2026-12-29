@@ -35,7 +35,7 @@ final class TabStore {
         configurations = [.personal: personal, .ai: ai]
         extensions.install(in: personal, .personal)
         extensions.install(in: ai, .ai)
-        // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭의 페이지에는 아무것도 넣지 않는다.
+        // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭에는 넣지 않는다.
         PageBridge { [weak self] in self?.tab(for: $0)?.page }.install(in: ai)
         extensions.store = self
     }
@@ -54,9 +54,10 @@ final class TabStore {
     }
 
     /// 확장의 설정 화면. WebKit이 준 설정으로만 열린다.
-    func openExtensionPage(_ url: URL, _ configuration: WKWebViewConfiguration) -> Tab {
+    func openExtensionPage(_ url: URL, _ configuration: WKWebViewConfiguration, select: Bool) -> Tab {
         let tab = attach(configuration, .personal, userRules)
-        select(tab)
+        tab.isExtensionPage = true
+        if select { self.select(tab) }
         tab.webView.load(URLRequest(url: url))
         return tab
     }
@@ -146,7 +147,7 @@ final class TabStore {
         // 복원하기 전에 저장하면 지난 탭을 잃는다.
         guard isRestored else { return }
         // 확장의 페이지는 주소가 켤 때마다 바뀌어 다시 열 수 없다.
-        let mine = tabs.filter { $0.rules.belongsToUser && $0.url?.scheme != "webkit-extension" }
+        let mine = tabs.filter { $0.rules.belongsToUser && !$0.isExtensionPage }
         archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0))
         history.save()
     }

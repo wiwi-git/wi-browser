@@ -11,16 +11,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let browser = BrowserWindow(agents: agents)
         self.browser = browser
         NSApp.mainMenu = MainMenu.make(browser)
-        Task {
+        let ready = Task {
             // 복원한 첫 페이지의 광고도 막도록 확장을 먼저 켠다.
             await store.extensions.start()
             store.restore()
-            do {
-                try ControlServer(router: ToolRouter(agents: agents)).start()
-            } catch {
-                FileHandle.standardError.write(Data("\(error)\n".utf8))
-                exit(1)
-            }
+        }
+        // 이미 켜진 앱이 있으면 여기서 끝난다. 그 앱이 쓰는 파일과 소켓을 건드리기 전이어야 한다.
+        do {
+            try ControlServer(router: ToolRouter(agents: agents), ready: ready).start()
+        } catch {
+            FileHandle.standardError.write(Data("\(error)\n".utf8))
+            exit(1)
         }
         // kill로 끝낼 때도 탭과 쿠키를 저장하고 끝낸다.
         signal(SIGTERM, SIG_IGN)

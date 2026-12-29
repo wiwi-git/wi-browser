@@ -45,7 +45,7 @@ AI 탭은 연결된 AI별로 묶는다. 활동 패널은 접을 수 있다.
 ## 하지 않는 것
 - 자체 AI 채팅창과 모델 호출
 - 봇 탐지 우회, CAPTCHA 자동 풀이
-- Chrome 확장 프로그램 지원
+- Chrome 웹 스토어에서 바로 설치하기와 Chrome 전용 확장 기능(표준 웹 확장은 [ADR 0005](adr/0005-web-extensions.md)로 지원)
 - Windows, Linux, iOS
 - App Store 배포
 

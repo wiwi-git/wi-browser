@@ -19,6 +19,8 @@ final class Tab: Identifiable {
     private(set) var progress = 0.0
     private(set) var canGoBack = false
     private(set) var canGoForward = false
+    /// 확장의 설정 화면처럼 WebKit이 준 설정으로만 열리는 탭.
+    var isExtensionPage = false
     var loadError: String? {
         get { page.loadError }
         set { page.loadError = newValue }

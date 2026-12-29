@@ -46,3 +46,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
         store?.selected.flatMap { $0.profile == profile ? handle($0) : nil }
     }
 }
+
+extension URL {
+    var isExtensionPage: Bool { scheme?.lowercased() == "webkit-extension" }
+}

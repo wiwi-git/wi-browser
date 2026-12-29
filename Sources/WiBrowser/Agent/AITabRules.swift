@@ -26,6 +26,7 @@ final class AITabRules: TabRules {
     let belongsToUser = false
     let usesCertificateExceptions = false
     let opensLinksInNewTab = false
+    let allowsExtensionPages = false
     let mediaPermission = WKPermissionDecision.deny
 
     func allows(_ url: URL) -> Bool {

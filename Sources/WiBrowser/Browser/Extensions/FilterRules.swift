@@ -4,23 +4,24 @@ import Foundation
 ///
 /// 옮길 수 없는 규칙(정규식, 응답 바꾸기, 글 내용으로 찾기)은 버린다. 막지 못하는 것이 엉뚱한 것을 막는 것보다 낫다.
 struct FilterRules: Sendable {
-    /// 도메인 하나만 막는 규칙. 조건이 같은 것끼리 모은다.
-    struct Kind: Hashable, Sendable {
+    /// 규칙이 걸리는 조건. 조건이 같은 도메인 규칙은 하나로 모은다.
+    struct Condition: Hashable, Sendable {
         var isException = false
         var domainType: String?
         var types: Set<String> = []
         var excludedTypes: Set<String> = []
         var from: [String] = []
         var notFrom: [String] = []
+        var matchesCase = false
     }
     /// 옮긴 규칙의 수.
     private(set) var count = 0
-    private(set) var hosts: [Kind: [String]] = [:]
-    private(set) var patterns: [(filter: String, kind: Kind)] = []
+    private(set) var hosts: [Condition: [String]] = [:]
+    private(set) var patterns: [(filter: String, kind: Condition)] = []
     /// 모든 사이트에서 숨길 것.
     private(set) var selectors: [String] = []
     /// `selectors`를 모두 쓰지 않을 사이트.
-    private(set) var unhidden: Set<String> = []
+    private(set) var withoutCommon: Set<String> = []
     private(set) var siteSelectors: [String: [String]] = [:]
     /// 사이트마다 숨기지 않을 것.
     private(set) var siteExceptions: [String: Set<String>] = [:]
@@ -28,7 +29,7 @@ struct FilterRules: Sendable {
     init(_ texts: [String]) {
         for line in texts.lazy.flatMap({ $0.split(whereSeparator: \.isNewline) }) {
             if !line.hasPrefix("!"), !line.hasPrefix("[") {
-                if let mark = line.firstRange(of: "##") ?? line.firstRange(of: "#@#") ?? line.firstRange(of: "#?#") ?? line.firstRange(of: "#$#") {
+                if let mark = Self.hidingMark(in: line) {
                     hide(line, mark)
                 } else {
                     block(line)
@@ -39,10 +40,40 @@ struct FilterRules: Sendable {
 
     // MARK: 숨기기
 
+    /// 가장 앞에 있는 표시. `a.com#@##id`는 `##`가 아니라 예외인 `#@#`다.
+    private static func hidingMark(in line: Substring) -> Range<Substring.Index>? {
+        var rest = line
+        while let start = rest.firstIndex(of: "#") {
+            rest = line[start...]
+            if let mark = ["##", "#@#", "#?#", "#$#"].first(where: rest.hasPrefix) { return start..<line.index(start, offsetBy: mark.count) }
+            rest = rest.dropFirst()
+        }
+        return nil
+    }
+
+    /// 괄호나 따옴표가 닫히지 않은 선택자는 스타일시트의 다음 규칙까지 망가뜨린다.
+    private static func isBalanced(_ selector: String) -> Bool {
+        var open: [Character] = [], quote: Character?, isEscaped = false
+        for letter in selector {
+            if isEscaped { isEscaped = false } else if letter == "\\" { isEscaped = true } else if let mark = quote {
+                if letter == mark { quote = nil }
+            } else {
+                switch letter {
+                case "\"", "'": quote = letter
+                case "(": open.append(")")
+                case "[": open.append("]")
+                case ")", "]": if open.popLast() != letter { return false }
+                default: break
+                }
+            }
+        }
+        return open.isEmpty && quote == nil && !isEscaped
+    }
+
     private mutating func hide(_ line: Substring, _ mark: Range<Substring.Index>) {
         let selector = String(line[mark.upperBound...]), sites = line[..<mark.lowerBound].split(separator: ",").map(String.init)
         // 숨기는 것 말고 다른 스타일을 쓸 수 있게 하는 글자와, 표준에 없는 문법은 받지 않는다.
-        guard !selector.contains(where: { "{}".contains($0) }), !selector.contains("/*"), !selector.hasSuffix("\\"), !selector.contains(":has-text("), !selector.contains(":-abp-") else { return }
+        guard !selector.contains(where: { "{}".contains($0) }), !selector.contains("/*"), Self.isBalanced(selector), !selector.contains(":has-text("), !selector.contains(":-abp-") else { return }
         switch line[mark] {
         case "##":
             count += 1
@@ -66,7 +97,7 @@ struct FilterRules: Sendable {
     static let allTypes = Set(types.values)
 
     private mutating func block(_ line: Substring) {
-        var kind = Kind(), rule = line, hidesGeneric = false
+        var kind = Condition(), rule = line, hidesGeneric = false, hasDocument = false
         if rule.hasPrefix("@@") {
             kind.isException = true
             rule = rule.dropFirst(2)
@@ -77,8 +108,9 @@ struct FilterRules: Sendable {
                 case "third-party": kind.domainType = "thirdParty"
                 case "~third-party": kind.domainType = "firstParty"
                 case "generichide", "elemhide": hidesGeneric = true
-                // 바깥 페이지는 막지 않는다. 다른 조건이 있으면 그것만 쓴다.
-                case "document" where !kind.isException, "match-case": break
+                // 바깥 페이지는 막지 않는다. 다른 종류도 적혀 있으면 그것만 쓴다.
+                case "document" where !kind.isException: hasDocument = true
+                case "match-case": kind.matchesCase = true
                 case _ where option.hasPrefix("domain="):
                     for site in option.dropFirst(7).split(separator: "|").map(String.init) {
                         // 못 옮기는 사이트를 빼면 조건이 사라져 모든 사이트에 걸린다. 규칙을 버린다.
@@ -95,9 +127,10 @@ struct FilterRules: Sendable {
         }
         let host = rule.hasPrefix("||") ? String(rule.dropFirst(2).prefix { !"/^*?:".contains($0) }) : ""
         if hidesGeneric {
-            if Self.isHost(host) { unhidden.insert(host) }
+            if Self.isHost(host) { withoutCommon.insert(host) }
             return
         }
+        guard !hasDocument || !kind.types.isEmpty else { return }
         guard rule.count > 3, rule.allSatisfy({ $0.isASCII && $0 != " " }), !(rule.hasPrefix("/") && rule.hasSuffix("/")) else { return }
         count += 1
         if rule == "||\(host)^", Self.isHost(host) { hosts[kind, default: []].append(host) } else { patterns.append((String(rule), kind)) }
@@ -118,6 +151,7 @@ struct FilterRules: Sendable {
             let kind = item.1
             condition["resourceTypes"] = (kind.types.isEmpty ? Self.allTypes.subtracting(kind.excludedTypes) : kind.types).sorted()
             condition["domainType"] = kind.domainType
+            if condition["urlFilter"] != nil { condition["isUrlFilterCaseSensitive"] = kind.matchesCase }
             if !kind.from.isEmpty { condition["initiatorDomains"] = kind.from }
             if !kind.notFrom.isEmpty { condition["excludedInitiatorDomains"] = kind.notFrom }
             return [
