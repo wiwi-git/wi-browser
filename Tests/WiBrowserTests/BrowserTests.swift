@@ -52,19 +52,20 @@ private struct UserPermit: InputPermit { let webView: WKWebView }
 struct BrowserTests {
     let paths: AppPaths
     let browser: BrowserWindow
+    var agents: Agents { browser.agents }
     var store: TabStore { browser.store }
 
     init() {
         _ = NSApplication.shared
         paths = AppPaths(testDirectory: NSTemporaryDirectory() + "wi-" + UUID().uuidString)
-        browser = BrowserWindow(store: TabStore(paths: paths))
+        browser = BrowserWindow(agents: Agents(store: TabStore(paths: paths)))
         store.restore()
     }
 
     @Test func 탭을_닫으면_내_탭을_고르고_마지막이면_새로_연다() {
         let first = store.selected!
         let session = Session(id: 1)
-        let ai = store.open(nil, profile: .ai, owner: session, select: false)
+        let ai = agents.open(nil, for: session)
         session.currentTab = ai
         #expect(store.selected === first)
         browser.newTab()
@@ -87,11 +88,11 @@ struct BrowserTests {
         await eventually("쿠키 설정") { mine.title == "설정" }
         mine.webView.load(URLRequest(url: server.url("/get")))
         await eventually("개인 탭에는 쿠키가 있다") { mine.title.contains("login=personal") }
-        let ai = store.open(server.url("/get"), profile: .ai, owner: Session(id: 1), select: false)
+        let ai = agents.open(server.url("/get"), for: Session(id: 1))
         await eventually("AI 탭에는 쿠키가 없다") { ai.title == "cookie: 없음" }
         // 개인 탭에는 읽기 스크립트가 없다.
         let script = try? await mine.webView.callAsyncJavaScript(
-            "return typeof globalThis.__wi", in: nil, contentWorld: TabStore.world)
+            "return typeof globalThis.__wi", in: nil, contentWorld: PageWorld.shared)
         #expect(script as? String == "undefined")
     }
 
@@ -120,7 +121,7 @@ struct BrowserTests {
         await eventually("첫 페이지") { tab.title == "하나" && !tab.isLoading }
         tab.webView.load(URLRequest(url: server.url("/2")))
         await eventually("둘째 페이지") { tab.title == "둘" && !tab.isLoading }
-        store.open(server.url("/1"), profile: .ai, owner: Session(id: 1), select: false)
+        agents.open(server.url("/1"), for: Session(id: 1))
         let other = store.open(server.url("/1"), select: true)
         await eventually("다른 탭") { other.title == "하나" }
         store.save()
@@ -214,8 +215,8 @@ extension BrowserTests {
         try await answer("로그인", fields: ["kim", "pass"])
         await eventually("로그인됨") { store.selected!.title == "로그인됨" }
         // AI 탭에서는 창을 띄우지 않고 알린다.
-        let ai = store.open(server.url("/private"), profile: .ai, owner: Session(id: 1), select: false)
-        await eventually("AI에게 알림") { ai.notices.contains { $0.contains("로그인창") } }
+        let ai = agents.open(server.url("/private"), for: Session(id: 1))
+        await eventually("AI에게 알림") { ai.ai!.notices.contains { $0.contains("로그인창") } }
         #expect(browser.window.attachedSheet == nil)
     }
 
@@ -263,7 +264,7 @@ extension BrowserTests {
         store.openDespiteCertificate(tab)
         await eventually("허용하면 열린다") { tab.title == "자체 서명" }
 
-        let ai = store.open(url, profile: .ai, owner: Session(id: 1), select: false)
+        let ai = agents.open(url, for: Session(id: 1))
         await eventually("AI 탭은 여전히 막는다") { ai.loadError != nil }
         #expect(ai.blockedCertificate == nil)
         store.openDespiteCertificate(ai)
@@ -307,16 +308,16 @@ extension BrowserTests {
         try "비밀아님".write(toFile: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(atPath: file) }
         browser.window.contentView?.layoutSubtreeIfNeeded()
-        let router = ToolRouter(store: store), session = trusted(7)
+        let router = ToolRouter(agents: agents), session = trusted(7)
         let page = await call(router, session, "navigate", ["url": server.url("/").absoluteString])
         let button = try ref(page.text, "파일 첨부"), wrong = try ref(page.text, "다른 버튼")
 
         func upload(_ ref: String, allow: Bool) async throws -> ToolResponse {
             async let result = call(router, session, "upload", ["ref": ref, "path": file])
-            await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
-            let request = try #require(store.approvals.pending.first)
+            await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
+            let request = try #require(agents.approvals.pending.first)
             #expect(request.title.contains("127.0.0.1") && request.detail.contains("wi-upload.txt"))
-            store.approvals.answer(request.id, allow ? .allow : .deny)
+            agents.approvals.answer(request.id, allow ? .allow : .deny)
             return await result
         }
         let denied = try await upload(button, allow: false)
@@ -329,7 +330,7 @@ extension BrowserTests {
         let sent = try await upload(button, allow: true)
         #expect(sent.text.contains("받음 비밀아님"), "\(sent.text)")
         let folder = await call(router, session, "upload", ["ref": button, "path": "/tmp"])
-        #expect(folder.isError && store.approvals.pending.isEmpty)
+        #expect(folder.isError && agents.approvals.pending.isEmpty)
     }
 
     @Test func 본문에_스크립트와_숨은_글을_넣지_않는다() async throws {
@@ -341,16 +342,16 @@ extension BrowserTests {
                 """)
         ])
         browser.window.contentView?.layoutSubtreeIfNeeded()
-        let tab = store.open(server.url("/"), profile: .ai, owner: Session(id: 1), select: false)
-        await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading && !tab.frames.isEmpty }
-        let text = try await PageReader.text(tab)
+        let tab = agents.open(server.url("/"), for: Session(id: 1))
+        await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading && !tab.page.frames.isEmpty }
+        let text = try await PageReader.text(tab.page)
         #expect(text.contains("보이는 본문"))
         #expect(!text.contains("hiddenScript") && !text.contains(".secret") && !text.contains("숨은 글"), "\(text.prefix(300))")
     }
 
     @Test func 답이_없으면_거절한다() async {
-        let answer = await store.approvals.ask("시험", detail: "", timeout: 0.1)
-        #expect(answer == .none && store.approvals.pending.isEmpty)
+        let answer = await agents.approvals.ask("시험", detail: "", timeout: 0.1)
+        #expect(answer == .none && agents.approvals.pending.isEmpty)
     }
 
     @Test func 스크린샷에서_카드번호를_가린다() async throws {
@@ -358,9 +359,9 @@ extension BrowserTests {
             "/": (html, "<body style='margin:0;background:#0f0'><input autocomplete=cc-number value=4111 style='position:absolute;left:50px;top:40px;width:200px;height:50px;border:0;background:#fff'>")
         ])
         browser.window.contentView?.layoutSubtreeIfNeeded()
-        let tab = store.open(server.url("/"), profile: .ai, owner: Session(id: 1), select: false)
-        await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading && !tab.frames.isEmpty }
-        let shot = try await Screenshot.take(tab)
+        let tab = agents.open(server.url("/"), for: Session(id: 1))
+        await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading && !tab.page.frames.isEmpty }
+        let shot = try await Screenshot.take(tab.page)
         let image = try #require(NSBitmapImageRep(data: shot.data))
         #expect(image.pixelsWide == Int(tab.webView.bounds.width))
         let hidden = try #require(image.colorAt(x: 150, y: 65)), outside = try #require(image.colorAt(x: 20, y: 65))
@@ -378,10 +379,10 @@ extension BrowserTests {
         before: () async throws -> Void = {}, _ values: [String: any Sendable]
     ) async throws -> (response: ToolResponse, title: String, detail: String) {
         async let response = call(router, session, tool, values)
-        await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
-        let request = try #require(store.approvals.pending.first)
+        await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
+        let request = try #require(agents.approvals.pending.first)
         try await before()
-        store.approvals.answer(request.id, answer)
+        agents.approvals.answer(request.id, answer)
         return (await response, request.title, request.detail)
     }
 
@@ -390,7 +391,7 @@ extension BrowserTests {
     {
         let server = try await TestServer(["/": (html, body)].merging(extra) { a, _ in a })
         browser.window.contentView?.layoutSubtreeIfNeeded()
-        let router = ToolRouter(store: store)
+        let router = ToolRouter(agents: agents)
         let page = await call(router, session, "navigate", ["url": server.url("/").absoluteString])
         try #require(!page.isError, "\(page.text)")
         return (router, page.text, server)
@@ -451,7 +452,7 @@ extension BrowserTests {
     @Test func 처음_보는_AI와_사이트는_묻는다() async throws {
         let server = try await TestServer(["/": (html, "<button onclick=\"o.textContent = '눌림'\">자세히</button><p id=o></p>")])
         browser.window.contentView?.layoutSubtreeIfNeeded()
-        let router = ToolRouter(store: store)
+        let router = ToolRouter(agents: agents)
         let stranger = Session(id: 1)
         stranger.introduce("누구\nClaude")
         let refused = try await call(router, stranger, "navigate", answering: .deny, ["url": server.url("/").absoluteString])
@@ -462,39 +463,39 @@ extension BrowserTests {
         let session = Session(id: 2)
         session.introduce("codex-cli")
         let page = try await call(router, session, "navigate", answering: .always, ["url": server.url("/").absoluteString]).response.text
-        #expect(store.gate.permissions.clients == ["codex-cli"])
+        #expect(agents.gate.permissions.clients == ["codex-cli"])
         let button = try ref(page, "자세히")
         let clicked = try await call(router, session, "click", answering: .always, ["ref": button])
         #expect(clicked.title.contains("127.0.0.1") && clicked.response.text.contains("눌림"), "\(clicked)")
         #expect(SitePermissions(paths: paths).level("127.0.0.1") == .act)
 
         // 거절한 사이트는 같은 연결에서 다시 묻지 않는다.
-        store.setPermission("127.0.0.1", nil)
+        agents.setPermission("127.0.0.1", nil)
         let other = Session(id: 3)
         other.admitted = true
         _ = await call(router, other, "navigate", ["url": server.url("/").absoluteString])
         let no = try await call(router, other, "click", answering: .deny, ["ref": button])
         #expect(no.response.isError)
         let quiet = await call(router, other, "click", ["ref": button])
-        #expect(quiet.text.contains("denied") && store.approvals.pending.isEmpty)
+        #expect(quiet.text.contains("denied") && agents.approvals.pending.isEmpty)
     }
 
     @Test func 차단한_사이트는_열지도_보여주지도_않는다() async throws {
         let session = trusted(1)
         let (router, page, server) = try await open("<title>비밀 제목</title><a id=a>이동</a><script>a.href = 'http://localhost:' + location.port + '/two'</script>", session, extra: ["/two": (html, "<p>차단된 내용</p>")])
-        store.setPermission("localhost", .block)
+        agents.setPermission("localhost", .block)
         let direct = await call(router, session, "navigate", ["url": "http://localhost:\(server.url("/").port!)/two"])
         #expect(direct.text.contains("denied"))
         let link = await call(router, session, "click", ["ref": try! ref(page, "이동")])
         #expect(link.text.contains("차단한 사이트") && !link.text.contains("차단된 내용"), "\(link.text)")
-        store.setPermission("127.0.0.1", .block)
+        agents.setPermission("127.0.0.1", .block)
         for tool in ["snapshot", "read_text", "screenshot"] {
             let out = await call(router, session, tool)
             #expect(out.text.contains("denied") && out.image == nil, "\(tool): \(out.text)")
         }
         let list = await call(router, session, "tabs", ["action": "list"])
         #expect(!list.text.contains("비밀 제목") && list.text.contains("차단한 사이트"), "\(list.text)")
-        #expect(store.gate.permissions.level("sub.localhost") == .block)
+        #expect(agents.gate.permissions.level("sub.localhost") == .block)
     }
 
     @Test func 멈추면_대기_중인_동작도_취소한다() async throws {
@@ -503,10 +504,10 @@ extension BrowserTests {
         router.pauseWait = 1
         let target = try ref(page, "삭제")
         async let waiting = call(router, session, "click", ["ref": target])
-        await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
-        store.pause(session, "일시정지")
+        await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
+        agents.pause(session, "일시정지")
         #expect(await waiting.text.contains("paused"))
-        #expect(store.approvals.pending.isEmpty)
+        #expect(agents.approvals.pending.isEmpty)
         let blocked = await call(router, session, "snapshot")
         #expect(blocked.text.contains("paused"))
         router.pauseWait = 10
@@ -555,7 +556,7 @@ extension BrowserTests {
         store.select(tab)
         let target = try ref(page, "송금하기")
         async let waiting = call(router, session, "click", ["ref": target])
-        await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
+        await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
         let area = tab.webView.convert(tab.webView.bounds, to: nil)
         // 막 나타났을 때와 버튼이 켜진 뒤 모두, 막대의 어느 곳도 웹페이지가 받지 않는다.
         for wait in [50, 700] {
@@ -577,7 +578,7 @@ extension BrowserTests {
             }
             try await Task.sleep(for: .milliseconds(120))
         }
-        #expect(store.approvals.pending.isEmpty, "거절 버튼이 눌린다")
+        #expect(agents.approvals.pending.isEmpty, "거절 버튼이 눌린다")
         #expect(!session.isPaused, "두 번째 클릭이 페이지로 갔다")
         #expect(await waiting.text.contains("denied"))
         browser.window.orderOut(nil)
@@ -605,17 +606,17 @@ extension BrowserTests {
             """, session, extra: ["/f": ("Content-Type: application/octet-stream", "파일")])
         let start = await call(router, session, "click", ["ref": try! ref(page, "받기")])
         #expect(start.text.contains("승인을 기다리는"), "\(start.text)")
-        await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
-        store.approvals.answer(store.approvals.pending[0].id, .allow)
+        await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
+        agents.approvals.answer(agents.approvals.pending[0].id, .allow)
         await eventually("받는다") { store.downloads.items.first.map { if case .done = $0.state { true } else { false } } == true }
         withExtendedLifetime(server) {}
 
         let target = try ref(page, "삭제")
         async let deleted = call(router, session, "click", ["ref": target])
-        await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
-        store.approvals.answer(store.approvals.pending[0].id, .allow)
-        await eventually("확인창도 묻는다") { store.approvals.pending.first?.detail == "정말요?" }
-        store.approvals.answer(try #require(store.approvals.pending.first).id, .allow)
+        await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
+        agents.approvals.answer(agents.approvals.pending[0].id, .allow)
+        await eventually("확인창도 묻는다") { agents.approvals.pending.first?.detail == "정말요?" }
+        agents.approvals.answer(try #require(agents.approvals.pending.first).id, .allow)
         #expect(await deleted.text.contains("지움"))
     }
 

@@ -7,14 +7,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminate: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let store = TabStore()
+        let store = TabStore(), agents = Agents(store: store)
         do {
-            try ControlServer(router: ToolRouter(store: store)).start()
+            try ControlServer(router: ToolRouter(agents: agents)).start()
         } catch {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
             exit(1)
         }
-        let browser = BrowserWindow(store: store)
+        let browser = BrowserWindow(agents: agents)
         self.browser = browser
         NSApp.mainMenu = MainMenu.make(browser)
         store.restore()
@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser.window.orderFront(nil)
         // 검증용: 최소화한 상태, 또는 포커스는 뺏지 않고 창만 맨 위에 둔 상태로 시작한다.
         if CommandLine.arguments.contains("--minimized") { browser.window.miniaturize(nil) }
-        store.followsAI = CommandLine.arguments.contains("--follow-ai")
+        agents.followsAI = CommandLine.arguments.contains("--follow-ai")
         if CommandLine.arguments.contains("--connections") { browser.openConnections() }
         if CommandLine.arguments.contains("--on-top") { browser.window.orderFrontRegardless() }
     }

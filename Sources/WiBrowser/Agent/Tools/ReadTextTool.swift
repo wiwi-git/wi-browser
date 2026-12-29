@@ -3,8 +3,8 @@ enum ReadTextTool: Tool {
 
     static func run(_ call: ToolCall) async throws -> ToolOutput {
         let tab = try call.tab()
-        _ = try await PageReader.settle(tab, timeout: 5)
-        let text = try await PageReader.text(tab)
+        _ = try await PageReader.settle(tab.page, timeout: 5)
+        let text = try await PageReader.text(tab.page)
         let start = min(max(call.arguments.integer("offset") ?? 0, 0), text.count)
         let part = text.dropFirst(start).prefix(Snapshot.defaultLimit)
         let end = start + part.count

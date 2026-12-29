@@ -1,0 +1,101 @@
+import WebKit
+
+/// AI가 연 탭. 창을 띄우지 않고 막거나, 사용자의 승인을 받는다. 처리한 일은 다음 도구 결과에 싣는다.
+final class AITabRules: TabRules {
+    let session: Session
+    private weak var agents: Agents?
+    /// 앱이 대신 처리한 일. 도구 결과에 실으면 비운다.
+    var notices: [String] = []
+    /// 사용자가 승인한 업로드. 승인한 도메인이 파일을 요청할 때 한 번만 넘긴다.
+    var approvedUpload: (file: URL, host: String)?
+    /// 마지막으로 위험 동작을 승인받은 시각. 그 동작이 띄운 확인창만 사용자에게 다시 묻는다.
+    var lastApproval: Date?
+    private var cursor: AICursor?
+
+    init(session: Session, agents: Agents) {
+        self.session = session
+        self.agents = agents
+    }
+
+    let belongsToUser = false
+    let usesCertificateExceptions = false
+    let opensLinksInNewTab = false
+    let mediaPermission = WKPermissionDecision.deny
+
+    func allows(_ url: URL) -> Bool {
+        let host = url.host() ?? ""
+        guard agents?.gate.permissions.level(host) == .block else { return true }
+        notices.append("사용자가 차단한 사이트라 열지 않았습니다: \(host)")
+        return false
+    }
+
+    func openExternally(_ url: URL, clicked: Bool) {
+        notices.append("다른 앱을 여는 주소를 막았습니다: \(url.scheme?.lowercased() ?? "")")
+    }
+
+    /// 도구 결과는 답을 기다리지 않고, 답은 다음 결과에 실린다.
+    func allowsDownload(_ url: URL?) async -> Bool {
+        guard let agents, !session.isPaused else { return false }
+        let name = PolicyGate.oneLine(url?.lastPathComponent ?? "", 80), host = url?.host() ?? ""
+        notices.append("다운로드는 사용자의 승인을 기다리는 중입니다: \(name)")
+        let answer = await agents.approvals.ask(
+            "\(session.label)이(가) \(host)에서 파일을 받으려고 합니다", detail: name, session: session)
+        notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
+        return answer == .allow
+    }
+
+    func credential(for challenge: URLAuthenticationChallenge, in tab: Tab) async -> URLCredential? {
+        notices.append("서버 로그인창을 막았습니다. 사용자가 직접 로그인해야 합니다: \(challenge.protectionSpace.host)")
+        return nil
+    }
+
+    /// 방금 승인한 동작이 띄운 확인창은 사용자가 답한다. 나머지는 취소하고 알린다.
+    func answer(_ dialog: PageDialog, in tab: Tab) async -> String? {
+        let message = dialog.message.prefix(300)
+        if case .confirm = dialog.kind, let agents, !session.isPaused, let lastApproval,
+            Date.now.timeIntervalSince(lastApproval) < 5
+        {
+            let answer = await agents.approvals.ask(
+                "\(dialog.host)의 확인창", detail: PolicyGate.oneLine(dialog.message, 300), session: session, timeout: 20)
+            notices.append("확인창에 사용자가 답함(\(answer == .allow ? "확인" : "취소")): \(message)")
+            return answer == .allow ? "" : nil
+        }
+        let result = if case .alert = dialog.kind { "닫음" } else { "취소함" }
+        notices.append("알림창(\(result)): \(message)")
+        return nil
+    }
+
+    func files(for parameters: WKOpenPanelParameters, from host: String, in tab: Tab) async -> [URL]? {
+        if let upload = approvedUpload {
+            approvedUpload = nil
+            if upload.host == host { return [upload.file] }
+        }
+        notices.append("파일 선택창을 막았습니다. 파일은 upload로 첨부하세요.")
+        return nil
+    }
+
+    func rulesForPopup() -> any TabRules {
+        guard let agents else { return self }
+        return AITabRules(session: session, agents: agents)
+    }
+    func didOpen(popup: Tab, from opener: Tab) { session.currentTab = popup }
+    func didClose(_ tab: Tab) {
+        if session.currentTab === tab { session.currentTab = nil }
+        agents?.dropFinishedSessions()
+    }
+
+    func cursor(in webView: WKWebView) -> AICursor {
+        if let cursor { return cursor }
+        let new = AICursor(session: session)
+        new.frame = webView.bounds
+        webView.addSubview(new)
+        cursor = new
+        return new
+    }
+}
+
+extension Tab {
+    /// AI가 연 탭이면 그 규칙. 사용자가 연 탭은 nil이고 AI가 볼 수 없다.
+    var ai: AITabRules? { rules as? AITabRules }
+    var owner: Session? { ai?.session }
+}

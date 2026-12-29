@@ -12,7 +12,7 @@ enum WaitForTool: Tool {
         let end = ContinuousClock.now + .seconds(seconds)
         while true {
             if let error = tab.loadError { throw ToolError("load_failed", error) }
-            if await isMet(text: text, gone: gone, in: tab) { return try await call.changes(in: tab, since: tab.lastSnapshot) }
+            if await isMet(text: text, gone: gone, in: tab) { return try await call.changes(in: tab, since: tab.page.lastSnapshot) }
             guard ContinuousClock.now < end else {
                 throw ToolError("timeout", "\(seconds.formatted())초 동안 조건이 맞지 않았습니다. snapshot으로 상태를 확인하세요.")
             }
@@ -21,9 +21,9 @@ enum WaitForTool: Tool {
     }
 
     private static func isMet(text: String?, gone: ElementRef?, in tab: Tab) async -> Bool {
-        if let gone, await PageReader.exists(gone, in: tab) { return false }
+        if let gone, await PageReader.exists(gone, in: tab.page) { return false }
         guard let text else { return true }
-        let lines = (try? await PageReader.snapshot(tab))?.lines ?? []
+        let lines = (try? await PageReader.snapshot(tab.page))?.lines ?? []
         return lines.contains { $0.text.localizedCaseInsensitiveContains(text) }
     }
 }

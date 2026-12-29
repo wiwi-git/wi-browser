@@ -19,7 +19,7 @@ struct BrowserView: View {
                             ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
                         }
                     }
-                    .overlay(alignment: .top) { RequestBars(store: browser.store) }
+                    .overlay(alignment: .top) { RequestBars(agents: browser.agents) }
             }
             if browser.activityShown {
                 Divider()
@@ -82,7 +82,7 @@ private struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
-            if browser.store.sessions.contains(where: { $0.connected && !$0.isPaused }) {
+            if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
             icon("sidebar.right", "AI 활동") { browser.toggleActivity() }

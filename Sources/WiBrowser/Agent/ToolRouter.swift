@@ -4,16 +4,16 @@ import WiProtocol
 /// 요청에 맞는 도구를 찾아 실행한다. 연결 승인, 일시정지, 기록처럼 모든 도구에 공통인 일을 맡는다.
 @MainActor
 final class ToolRouter {
-    private let store: TabStore
+    private let agents: Agents
     /// 일시정지했을 때 다시 시작하기를 기다리는 시간.
     var pauseWait = 45.0
     /// 한 호출에서 사용자를 기다릴 수 있는 시간. MCP 클라이언트가 먼저 포기하지 않도록 1분보다 짧다.
     private let askLimit = Duration.seconds(50)
 
-    init(store: TabStore) { self.store = store }
+    init(agents: Agents) { self.agents = agents }
 
     func handle(_ request: ToolRequest, session: Session) async -> ToolResponse {
-        store.join(session)
+        agents.join(session)
         session.introduce(request.client)
         session.askUntil = .now + askLimit
         let entry = session.begin(ToolCatalog.spec(request.tool)?.title ?? "알 수 없는 도구")
@@ -29,15 +29,15 @@ final class ToolRouter {
         }
     }
 
-    func end(_ session: Session) { store.leave(session) }
+    func end(_ session: Session) { agents.leave(session) }
 
     private func run(_ request: ToolRequest, _ session: Session) async throws -> ToolOutput {
         let tool = ToolRegistry.tool(request.tool)
         try await waitWhilePaused(session, worksDuringHandover: tool?.worksDuringHandover == true)
         let task = Task {
-            try await store.gate.admit(session)
+            try await agents.gate.admit(session)
             guard let tool else { throw ToolError("unknown_tool", "없는 도구입니다: \(request.tool)") }
-            return try await tool.run(ToolCall(store: store, session: session, arguments: request.args))
+            return try await tool.run(ToolCall(agents: agents, session: session, arguments: request.args))
         }
         session.cancelRunning = { task.cancel() }
         defer { session.cancelRunning = nil }

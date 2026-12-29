@@ -3,7 +3,7 @@ import SwiftUI
 /// AI별 동작 기록과 일시정지, 사이트 권한.
 struct ActivityPanel: View {
     let browser: BrowserWindow
-    private var store: TabStore { browser.store }
+    private var agents: Agents { browser.agents }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -13,7 +13,7 @@ struct ActivityPanel: View {
                 Button("닫기", systemImage: "xmark") { browser.toggleActivity() }.labelStyle(.iconOnly).buttonStyle(.borderless)
             }.padding(.horizontal, 14).frame(height: 44)
             Divider()
-            if store.sessions.isEmpty {
+            if agents.sessions.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("연결된 AI가 없습니다.").foregroundStyle(.secondary)
                     Button("AI 앱 연결…") { browser.openConnections() }
@@ -22,12 +22,12 @@ struct ActivityPanel: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        ForEach(store.sessions) { SessionLog(session: $0, store: store) }
+                        ForEach(agents.sessions) { SessionLog(session: $0, agents: agents) }
                     }.padding(14)
                 }
             }
             Divider()
-            PermissionList(permissions: store.gate.permissions, store: store)
+            PermissionList(permissions: agents.gate.permissions, agents: agents)
         }
         .background(.regularMaterial)
     }
@@ -35,13 +35,13 @@ struct ActivityPanel: View {
 
 private struct SessionLog: View {
     let session: Session
-    let store: TabStore
+    let agents: Agents
 
     private var status: String {
         if !session.connected { return "연결 끝남" }
         if session.handover != nil { return "사용자를 기다림" }
         if let reason = session.pauseReason { return "멈춤 · \(reason)" }
-        if store.approvals.pending.contains(where: { $0.session === session }) { return "승인을 기다림" }
+        if agents.approvals.pending.contains(where: { $0.session === session }) { return "승인을 기다림" }
         return session.entries.last?.state == .running ? "작업 중" : "대기"
     }
 
@@ -57,10 +57,10 @@ private struct SessionLog: View {
                     if session.isPaused {
                         Button("다시 시작", systemImage: "play.fill") { session.resume() }.buttonStyle(.borderedProminent).tint(session.color)
                     } else {
-                        Button("일시정지", systemImage: "pause.fill") { store.pause(session, "일시정지") }
+                        Button("일시정지", systemImage: "pause.fill") { agents.pause(session, "일시정지") }
                         Button("직접 조작", systemImage: "hand.point.up.left") {
-                            store.pause(session, "직접 조작")
-                            if let tab = session.currentTab { store.select(tab) }
+                            agents.pause(session, "직접 조작")
+                            if let tab = session.currentTab { agents.store.select(tab) }
                         }.disabled(session.currentTab == nil)
                     }
                 }.controlSize(.small)
@@ -101,7 +101,7 @@ private struct EntryRow: View {
 
 private struct PermissionList: View {
     let permissions: SitePermissions
-    let store: TabStore
+    let agents: Agents
     @State private var host = ""
     @State private var open = false
 
@@ -113,10 +113,10 @@ private struct PermissionList: View {
                         HStack {
                             Text(site.host).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Picker(site.host, selection: Binding(get: { site.level }, set: { store.setPermission(site.host, $0) })) {
+                            Picker(site.host, selection: Binding(get: { site.level }, set: { agents.setPermission(site.host, $0) })) {
                                 ForEach(SitePermissions.Level.allCases, id: \.self) { Text($0.label).tag($0) }
                             }.labelsHidden().fixedSize()
-                            Button("지우기", systemImage: "xmark") { store.setPermission(site.host, nil) }
+                            Button("지우기", systemImage: "xmark") { agents.setPermission(site.host, nil) }
                                 .labelStyle(.iconOnly).buttonStyle(.borderless)
                         }
                     }
@@ -147,18 +147,18 @@ private struct PermissionList: View {
     }
     private func block() {
         guard let typed else { return }
-        store.setPermission(typed, .block)
+        agents.setPermission(typed, .block)
         host = ""
     }
 }
 
 /// 답을 기다리는 일. 웹페이지 위에 겹쳐 그려 페이지의 크기가 바뀌지 않게 한다.
 struct RequestBars: View {
-    let store: TabStore
+    let agents: Agents
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(store.approvals.pending) { ApprovalBar(approvals: store.approvals, request: $0) }
-            ForEach(store.sessions.filter { $0.handover != nil }) { HandoverBar(session: $0, store: store) }
+            ForEach(agents.approvals.pending) { ApprovalBar(approvals: agents.approvals, request: $0) }
+            ForEach(agents.sessions.filter { $0.handover != nil }) { HandoverBar(session: $0, agents: agents) }
         }
     }
 }
@@ -189,13 +189,13 @@ private struct ApprovalBar: View {
 
 private struct HandoverBar: View {
     let session: Session
-    let store: TabStore
+    let agents: Agents
     var body: some View {
         Bar(
             icon: "person.fill.questionmark", color: session.color, title: "\(session.label)이(가) 도움을 청합니다",
             detail: "AI가 쓴 글: \(session.handover?.reason ?? "")"
         ) {
-            if let tab = session.currentTab, store.selected !== tab { Button("탭 보기") { store.select(tab) } }
+            if let tab = session.currentTab, agents.store.selected !== tab { Button("탭 보기") { agents.store.select(tab) } }
             Button("안 하기") { session.handover?.done = false }
             Button("마쳤어요") { session.handover?.done = true }
         }
@@ -224,4 +224,8 @@ private struct Bar<Buttons: View>: View {
         .overlay(alignment: .bottom) { Divider() }
         .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
     }
+}
+
+extension Session {
+    var color: Color { Color(nsColor: nsColor) }
 }

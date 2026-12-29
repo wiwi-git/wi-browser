@@ -1,5 +1,5 @@
+import AppKit
 import Observation
-import SwiftUI
 
 /// MCP 연결 하나.
 @MainActor @Observable
@@ -18,7 +18,7 @@ final class Session: Identifiable {
     struct Handover { let reason: String; var done: Bool? }
 
     let id: Int
-    var currentTab: Tab?
+    weak var currentTab: Tab?
     /// 클라이언트가 스스로 밝힌 이름이라 믿지 않는다. 화면에 구분용으로만 쓴다.
     private(set) var client = "알 수 없는 AI"
     @ObservationIgnored var program = ""
@@ -49,7 +49,6 @@ final class Session: Identifiable {
     }
 
     var nsColor: NSColor { [.systemPurple, .systemOrange, .systemTeal, .systemPink, .systemGreen, .systemIndigo][id % 6] }
-    var color: Color { Color(nsColor: nsColor) }
 
     var isPaused: Bool { pauseReason != nil }
 

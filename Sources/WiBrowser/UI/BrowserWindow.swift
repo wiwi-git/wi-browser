@@ -6,7 +6,8 @@ import WebKit
 /// 창과, 메뉴와 버튼이 부르는 동작.
 @MainActor @Observable
 final class BrowserWindow: NSObject {
-    let store: TabStore
+    let agents: Agents
+    var store: TabStore { agents.store }
     @ObservationIgnored let window: NSWindow
     var showsSidebar = true
     var showsFind = false
@@ -16,16 +17,16 @@ final class BrowserWindow: NSObject {
     private var activityChoice: Bool?
     private var isWide = true
     @ObservationIgnored private var monitor: Any?
-    var activityShown: Bool { isWide && (activityChoice ?? !store.sessions.isEmpty) }
+    var activityShown: Bool { isWide && (activityChoice ?? !agents.sessions.isEmpty) }
     var findText = ""
     var findMissed = false
     /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
     private(set) var addressFocus = 0
     private(set) var findFocus = 0
 
-    init(store: TabStore) {
-        self.store = store
-        connections = Connections(paths: store.paths)
+    init(agents: Agents) {
+        self.agents = agents
+        connections = Connections(paths: agents.store.paths)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
@@ -75,7 +76,7 @@ final class BrowserWindow: NSObject {
         if show, !isWide { window.setContentSize(NSSize(width: 960, height: window.contentLayoutRect.height)) }
     }
     @objc func pauseAll() {
-        for session in store.sessions where session.connected { store.pause(session, "일시정지") }
+        for session in agents.sessions where session.connected { agents.pause(session, "일시정지") }
     }
 
     /// 사용자가 AI 탭을 누르거나 글을 치면 그 AI를 멈춘다. AI의 입력은 웹뷰로 바로 가므로 여기를 지나지 않는다.
@@ -96,7 +97,7 @@ final class BrowserWindow: NSObject {
     /// 승인 버튼을 두 번 누르면 첫 클릭에 막대가 사라진다. 두 번째 클릭이 그 자리의 페이지를 누르지 않게 버린다.
     private func isExtraClick(_ event: NSEvent) -> Bool {
         (event.type == .leftMouseDown || event.type == .leftMouseUp) && event.window === window && event.clickCount > 1
-            && Date.now.timeIntervalSince(store.approvals.lastAnswer) < NSEvent.doubleClickInterval + 0.3
+            && Date.now.timeIntervalSince(agents.approvals.lastAnswer) < NSEvent.doubleClickInterval + 0.3
     }
 
     private func noticeUser(_ event: NSEvent) {
@@ -108,7 +109,7 @@ final class BrowserWindow: NSObject {
         case .keyDown: event.modifierFlags.contains(.command) ? nil : window.firstResponder as? NSView
         default: nil
         }
-        if target?.isDescendant(of: tab.webView) == true { store.pause(session, "사용자가 조작함") }
+        if target?.isDescendant(of: tab.webView) == true { agents.pause(session, "사용자가 조작함") }
     }
 
     @objc func back() { page?.goBack() }

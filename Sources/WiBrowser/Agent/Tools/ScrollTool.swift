@@ -6,9 +6,9 @@ enum ScrollTool: Tool {
     static func run(_ call: ToolCall) async throws -> ToolOutput {
         let tab = try call.tab()
         let (x, y) = try step(call.arguments)
-        let result = try await PageReader.scroll(try call.optionalRef(), x: x, y: y, in: tab)
-        let (after, settled) = try await PageReader.settle(tab, timeout: 4)
-        tab.lastSnapshot = after
+        let result = try await PageReader.scroll(try call.optionalRef(), x: x, y: y, in: tab.page)
+        let (after, settled) = try await PageReader.settle(tab.page, timeout: 4)
+        tab.page.lastSnapshot = after
         let visible = after.lines.filter(\.inView)
         let note = "보이는 부분 · 위치 \(result.percent)%" + (result.moved ? "" : " · 더 움직일 수 없음")
             + (settled ? "" : " · loading: true")

@@ -4,9 +4,11 @@ import WiProtocol
 /// 도구 호출 하나. 도구는 이것을 통해서만 탭을 찾고, 권한을 얻고, 결과를 만든다.
 @MainActor
 struct ToolCall {
-    let store: TabStore
+    let agents: Agents
     let session: Session
     let arguments: ToolArguments
+    var store: TabStore { agents.store }
+    var gate: PolicyGate { agents.gate }
 
     // MARK: 값
 
@@ -44,17 +46,17 @@ struct ToolCall {
 
     // MARK: 권한
 
-    func checkRead(_ tab: Tab) throws { try store.gate.checkRead(tab.host) }
+    func checkRead(_ tab: Tab) throws { try gate.checkRead(tab.page.host) }
 
     func authorize(_ tab: Tab, key: String? = nil, _ read: () async throws -> Intent) async throws -> Authorization {
-        try await store.gate.authorize(session, tab, key: key, read)
+        try await gate.authorize(session, tab, key: key, read)
     }
 
     // MARK: 조작
 
     /// 조작하고, 바뀐 부분을 돌려준다.
     func act(on tab: Tab, _ action: () async throws -> Void) async throws -> ToolOutput {
-        let before = tab.lastSnapshot
+        let before = tab.page.lastSnapshot
         try await perform(on: tab, action)
         return try await changes(in: tab, since: before)
     }
@@ -74,7 +76,7 @@ struct ToolCall {
     }
 
     func press(_ ref: ElementRef, count: Int = 1, with permit: Authorization) async throws {
-        let (point, spot) = try await PageReader.locate(ref, in: permit.tab)
+        let (point, spot) = try await PageReader.locate(ref, in: permit.tab.page)
         try await press(at: point, box: spot.box?.rect, count: count, with: permit)
     }
 
@@ -86,7 +88,7 @@ struct ToolCall {
 
     /// 지금 선택된 곳에 키를 보낸다. 무엇이 키를 받는지 보고 권한을 검사한다.
     func pressKey(_ key: String, in tab: Tab) async throws {
-        let permit = try await authorize(tab, key: key) { try await PageReader.focused(tab) }
+        let permit = try await authorize(tab, key: key) { try await PageReader.focused(tab.page) }
         try await perform(on: tab) { try InputDriver.press(key, with: permit) }
     }
 
@@ -94,15 +96,15 @@ struct ToolCall {
         try await press(ref, with: permit)
         for _ in 0..<20 {
             try await Task.sleep(for: .milliseconds(50))
-            if try await PageReader.hasFocus(ref, in: permit.tab) { return }
+            if try await PageReader.hasFocus(ref, in: permit.tab.page) { return }
         }
         throw ToolError("no_focus", "입력칸이 선택되지 않았습니다. snapshot을 다시 확인하세요.")
     }
 
     func pointCursor(in tab: Tab, at point: CGPoint, box: CGRect?) async {
-        let scale = tab.scale
+        let scale = tab.page.scale
         let watched = store.selected === tab && tab.webView.window?.occlusionState.contains(.visible) == true
-        await tab.cursor?.move(
+        await tab.ai?.cursor(in: tab.webView).move(
             to: CGPoint(x: point.x * scale, y: point.y * scale),
             box: box?.applying(CGAffineTransform(scaleX: scale, y: scale)), watched: watched)
     }

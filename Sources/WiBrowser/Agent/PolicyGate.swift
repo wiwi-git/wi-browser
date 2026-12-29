@@ -44,16 +44,16 @@ final class PolicyGate {
         while true {
             let intent = try await read()
             let risk = Risk.of(intent, key: key)
-            let top = tab.host
+            let top = tab.page.host
             var hosts = [top]
             if let inner = intent.host, !inner.isEmpty, inner != top { hosts.append(inner) }
             guard try await checkAct(session, hosts: hosts, intent: intent, risk: risk) else { return Authorization(tab) }
             // 사이트만 허용받았으면, 기다리는 동안 버튼이 바뀌었을 수 있으니 처음부터 다시 본다.
             if risk == nil { continue }
-            guard tab.host == top, try await read() == intent else {
+            guard tab.page.host == top, try await read() == intent else {
                 throw ToolError("stale_ref", "승인을 기다리는 동안 페이지가 바뀌어 실행하지 않았습니다. snapshot을 다시 호출하세요.")
             }
-            tab.lastApproval = .now
+            tab.ai?.lastApproval = .now
             return Authorization(tab)
         }
     }
