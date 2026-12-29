@@ -16,32 +16,6 @@ public struct ToolRequest: Codable, Sendable {
     }
 }
 
-public struct ToolArguments: Codable, Sendable {
-    public var url: String?
-    public var tab: Int?
-    public var newTab: Bool?
-    public var ref: String?
-    public var full: Bool?
-    public var double: Bool?
-    public var text: String?
-    public var append: Bool?
-    public var submit: Bool?
-    public var action: String?
-    public var offset: Int?
-    public var direction: String?
-    public var amount: Double?
-    public var refGone: String?
-    public var timeout: Double?
-    public var option: String?
-    public var key: String?
-    public var x: Double?
-    public var y: Double?
-    public var path: String?
-    public var reason: String?
-
-    public init() {}
-}
-
 public struct ToolResponse: Codable, Sendable {
     public var id: Int
     public var text: String

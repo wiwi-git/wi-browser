@@ -1,0 +1,22 @@
+import WiProtocol
+
+enum TabsTool: Tool {
+    static let name = "tabs"
+
+    static func run(_ call: ToolCall) async throws -> ToolOutput {
+        switch call.arguments.string("action") {
+        case "list": break
+        case "close": call.store.close(try call.tab())
+        default: throw ToolError("bad_arguments", "action은 list 또는 close입니다.")
+        }
+        let mine = call.store.tabs.filter { $0.owner === call.session }
+        if mine.isEmpty { return ToolOutput("열린 탭이 없습니다.") }
+        return ToolOutput(ToolCall.fenced(mine.map { line(for: $0, call) }.joined(separator: "\n")))
+    }
+
+    private static func line(for tab: Tab, _ call: ToolCall) -> String {
+        let blocked = call.store.gate.permissions.level(tab.url?.host() ?? "") == .block
+        return "탭 \(tab.id)\(tab === call.session.currentTab ? " (현재)" : "") · "
+            + (blocked ? "차단한 사이트" : "\(tab.label) · \(tab.url?.absoluteString ?? "")")
+    }
+}

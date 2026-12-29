@@ -89,6 +89,12 @@ final class Tab: Identifiable {
 
     var label: String { title.isEmpty ? url?.host() ?? "새 탭" : title }
 
+    var host: String { webView.url?.host() ?? "" }
+    /// CSS 픽셀 하나가 화면에서 차지하는 크기.
+    var scale: CGFloat { webView.pageZoom * webView.magnification }
+    /// 보이는 화면의 CSS 픽셀 크기.
+    var viewport: CGSize { CGSize(width: webView.bounds.width / scale, height: webView.bounds.height / scale) }
+
     func clearError() {
         loadError = nil
         failedURL = nil

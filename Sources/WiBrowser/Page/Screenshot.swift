@@ -7,8 +7,8 @@ enum Screenshot {
     /// 보이는 화면을 CSS 픽셀 크기의 JPEG로 만든다. 그림의 좌표가 곧 `click_at`의 좌표다.
     static func take(_ tab: Tab, of area: CGRect? = nil) async throws -> (data: Data, size: CGSize) {
         let webView = tab.webView
-        let scale = webView.pageZoom * webView.magnification
-        let page = CGRect(x: 0, y: 0, width: webView.bounds.width / scale, height: webView.bounds.height / scale)
+        let scale = tab.scale
+        let page = CGRect(origin: .zero, size: tab.viewport)
         let area = (area ?? page).intersection(page).integral
         guard area.width >= 1, area.height >= 1 else { throw ToolError("not_visible", "화면에 보이지 않는 요소입니다.") }
         let secrets = try await PageReader.secretRects(tab)

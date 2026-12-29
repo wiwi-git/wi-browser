@@ -218,6 +218,11 @@ enum PageReader {
         }
     }
 
+    /// 요소를 누르면 반응할 것. 안쪽에 다른 버튼이 있으면 그 버튼이다.
+    static func intent(of ref: ElementRef, in tab: Tab) async throws -> Intent {
+        try await intent(at: try await locate(ref, in: tab).point, in: tab)
+    }
+
     /// 키를 받을 요소.
     static func focused(_ tab: Tab) async throws -> Intent {
         try await follow(tab) { try await run(Hit.self, "__wi.focus()", in: $0, of: tab) }
