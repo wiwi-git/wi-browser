@@ -15,9 +15,12 @@ enum DragTool: Tool {
             try await PageReader.intent(at: try await place(from, to, in: tab).end, in: tab.page)
         }
         return try await call.act(on: tab) {
-            let (start, end) = try await place(from, to, in: tab)
-            await call.pointCursor(in: tab, at: start.point, box: nil)
+            let first = try await place(from, to, in: tab).start.point
+            await call.pointCursor(in: tab, at: first, box: nil)
             try Task.checkCancellation()
+            // 마우스가 떠난 메뉴가 접히면 요소가 밀리므로, 옮긴 뒤에 자리를 다시 찾는다.
+            try await InputDriver.settle(at: first, with: permit)
+            let (start, end) = try await place(from, to, in: tab)
             async let cursor: Void = call.pointCursor(in: tab, at: end, box: nil)
             try await InputDriver.drag(from: start.point, to: end, with: permit)
             await cursor

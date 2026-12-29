@@ -174,4 +174,21 @@ extension BrowserTests {
         #expect(session.downloads.count == 1)
         withExtendedLifetime(server) {}
     }
+
+    @Test func 열린_메뉴가_접혀도_제자리를_누른다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <style>#sub{display:none;height:60px} #menu:hover #sub{display:block}</style>
+            <div role=button id=menu>제품<div id=sub>펼친 내용</div></div>
+            <button onclick="o.textContent='첫째'">첫째 단추</button><br><br>
+            <button onclick="o.textContent='둘째'">둘째 단추</button><p id=o></p>
+            """, session)
+        for (name, result) in [("첫째 단추", "첫째"), ("둘째 단추", "둘째")] {
+            let opened = await call(router, session, "hover", ["ref": try ref(page, "제품")])
+            #expect(opened.text.contains("펼친 내용"), "\(opened.text)")
+            _ = await call(router, session, "click", ["ref": try ref(page, name)])
+            let got = try await session.currentTab!.webView.callAsyncJavaScript("return o.textContent", contentWorld: .page) as? String
+            #expect(got == result)
+        }
+    }
 }

@@ -16,6 +16,12 @@ enum InputDriver {
         try send(.leftMouseDragged, at: css, to: permit.webView, count: 0)
     }
 
+    /// 마우스를 올리고 페이지가 반응할 틈을 준다.
+    static func settle(at css: CGPoint, with permit: some InputPermit) async throws {
+        try hover(at: css, with: permit)
+        try await Task.sleep(for: .milliseconds(40))
+    }
+
     static func rightClick(at css: CGPoint, with permit: some InputPermit) async throws {
         let webView = permit.webView
         guard let page = webView as? PageView else { throw ToolError("input_failed", "이 탭에서는 오른쪽 클릭을 할 수 없습니다.") }

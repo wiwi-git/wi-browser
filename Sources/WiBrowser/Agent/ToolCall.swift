@@ -103,16 +103,22 @@ struct ToolCall {
     }
 
     func press(_ ref: ElementRef, count: Int = 1, with permit: Authorization) async throws {
-        let (point, spot) = try await PageReader.locate(ref, in: permit.tab.page)
-        try await press(at: point, box: spot.box?.rect, count: count, with: permit)
+        try await InputDriver.click(at: try await aim(ref, with: permit), count: count, with: permit)
     }
 
     /// 사이트가 만든 메뉴를 연다. 맥의 메뉴는 뜨지 않는다.
     func rightPress(_ ref: ElementRef, with permit: Authorization) async throws {
+        try await InputDriver.rightClick(at: try await aim(ref, with: permit), with: permit)
+    }
+
+    /// 마우스를 요소 위로 옮기고 누를 자리를 돌려준다.
+    /// 마우스가 떠난 메뉴가 접히면 요소가 밀리므로, 옮긴 뒤에 자리를 다시 찾는다.
+    private func aim(_ ref: ElementRef, with permit: Authorization) async throws -> CGPoint {
         let (point, spot) = try await PageReader.locate(ref, in: permit.tab.page)
         await pointCursor(in: permit.tab, at: point, box: spot.box?.rect)
         try Task.checkCancellation()
-        try await InputDriver.rightClick(at: point, with: permit)
+        try await InputDriver.settle(at: point, with: permit)
+        return try await PageReader.locate(ref, in: permit.tab.page).point
     }
 
     func press(at point: CGPoint, box: CGRect?, count: Int = 1, with permit: Authorization) async throws {
