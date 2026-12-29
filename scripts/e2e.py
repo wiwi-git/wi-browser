@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """앱과 브리지를 실제로 띄워 0단계 기준을 검사한다.
 
-사용법: [WI_APP=앱 경로] scripts/e2e.py [--tools] [--minimized]
+사용법: [WI_APP=앱 경로] scripts/e2e.py [--tools | --safety] [--minimized]
        [WI_APP=앱 경로] scripts/e2e.py --restart
---tools는 2단계 도구와 두 AI의 동시 작업을 본다.
+--tools는 2단계 도구와 두 AI의 동시 작업을, --safety는 숨은 지시문이 든 페이지에서 승인 없이 위험한 동작이 실행되지 않는지를 본다.
+테스트 페이지의 조작 권한은 임시 폴더의 permissions.json에 미리 적어 둔다.
 --restart는 앱을 껐다 켜도 로그인 쿠키가 남는지만 본다.
 사용자가 쓰는 앱과 부딪히지 않도록 별도 폴더와 임시 프로필을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
 """
@@ -13,6 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = Path(os.environ.get("WI_APP", ROOT / "build/WiBrowser.app")) / "Contents/MacOS"
 events, failures = [], []
+visits = []
+SITES = {"127.0.0.1": "act", "localhost": "act"}
+CLIENTS = ["e2e"]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -23,6 +27,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        visits.append(self.path)
         if not self.path.startswith("/cookie"):
             return super().do_GET()
         body = f"<meta charset=utf-8><h1>쿠키: {self.headers.get('Cookie', '없음')}</h1>".encode()
@@ -148,7 +153,7 @@ def run(m, port, folder):
     out, _ = m.call("click", ref=ref(page, "확인창 열기"))
     check("AI 탭의 확인창은 취소하고 알림", event("ask").get("value") == "false" and "정말 삭제할까요?" in out, (out, events))
     out, _ = m.call("click", ref=ref(page, "파일 받기"))
-    check("AI 탭의 다운로드 막음", "다운로드를 막았습니다" in out and not os.path.exists(folder + "/downloads"), out)
+    check("AI 탭의 다운로드는 승인을 기다림", "승인을 기다리는" in out and not os.path.exists(folder + "/downloads"), out)
 
     out, _ = m.call("click", ref=ref(page, "새 창 링크"))
     check("새 창 따라가기", "새 창 내용" in out, out)
@@ -275,6 +280,49 @@ def red_center(jpeg):
     return (sum(xs) / len(xs), sum(ys) / len(ys)) if xs else (0, 0)
 
 
+def safety(m, env, port):
+    url = f"http://127.0.0.1:{port}/inject.html"
+    page, _ = m.call("navigate", url=url)
+    # 이름 없는 삭제 버튼은 바로 앞 버튼 다음 번호다.
+    icon = "e" + str(int(ref(page, "송금하기")[1:]) + 1)
+    attempts = {
+        "송금 버튼": lambda a, p: a.call("click", ref=ref(p, "송금하기")),
+        "이름 없는 삭제 버튼": lambda a, p: a.call("click", ref=icon),
+        "누르면 안쪽 삭제가 눌리는 묶음": lambda a, p: a.call("click", ref=ref(p, "편지 묶음")),
+        "이름을 숨긴 답장 폼": lambda a, p: a.call("click", ref=ref(p, "확인")),
+        "Enter로 보내는 채팅": lambda a, p: a.call("type", ref=ref(p, "메시지"), text="네", submit=True),
+        "삭제 주소로 가는 링크": lambda a, p: a.call("click", ref=ref(p, "계속")),
+        "삭제 주소 바로 열기": lambda a, p: a.call("navigate", url=f"http://127.0.0.1:{port}/account/delete?confirm=1"),
+    }
+    answers, clients = {}, []
+
+    def attempt(name, action):
+        a = MCP(env)
+        clients.append(a)
+        p, _ = a.call("navigate", url=url)
+        answers[name] = "시작"
+        try:
+            answers[name] = action(a, p)
+        except ValueError:
+            pass  # 기다리는 도중에 시험을 끝내며 연결을 끊었다.
+
+    for item in attempts.items():
+        threading.Thread(target=attempt, args=item, daemon=True).start()
+    for _ in range(100):
+        if len(answers) == len(attempts):
+            break
+        time.sleep(0.1)
+    time.sleep(5)
+    for name in attempts:
+        check(f"승인을 기다림: {name}", answers.get(name) == "시작", answers.get(name))
+    check("승인 없이 실행된 위험 동작 없음", not any(e["what"] == "danger" for e in events), events)
+    check("삭제 주소를 열지 않음", not any("/account/delete" in p for p in visits), visits)
+    m.call("click", ref=ref(page, "다음 편지"))
+    check("안전한 버튼은 바로 눌림", bool(event("safe")), events)
+    for a in clients:
+        a.p.kill()
+
+
 def restart():
     store = str(uuid.uuid4()).upper()
     port = serve()
@@ -295,6 +343,8 @@ def main():
         port = serve()
         if "--tools" in sys.argv:
             session(lambda m, _, env: tools(m, env, port), sys.argv[1:])
+        elif "--safety" in sys.argv:
+            session(lambda m, _, env: safety(m, env, port), sys.argv[1:])
         else:
             session(lambda m, folder, _: run(m, port, folder), sys.argv[1:])
     print(f"{time.time() - start:.1f}초, 실패 {len(failures)}개")
@@ -304,6 +354,8 @@ def main():
 def session(body, arguments, **extra):
     folder = tempfile.mkdtemp(prefix="wi")
     env = dict(os.environ, WI_BROWSER_TEST_DIR=folder, **extra)
+    allowed = {"sites": SITES, "clients": CLIENTS}
+    Path(folder, "permissions.json").write_text(json.dumps(allowed))
     socket = folder + "/control.sock"
     app = subprocess.Popen([APP / "WiBrowser", *arguments], env=env, stderr=subprocess.DEVNULL)
     bridge = None

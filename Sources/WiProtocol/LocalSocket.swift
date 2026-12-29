@@ -69,6 +69,18 @@ public final class LineSocket: @unchecked Sendable {
     public init(fd: Int32) { self.fd = fd }
     deinit { close(fd) }
 
+    /// 연결한 프로그램을 실행한 프로그램의 경로. 브리지를 띄운 AI 앱을 사용자에게 보여줄 때 쓴다.
+    public var peerParent: String? {
+        var pid = pid_t(), size = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 else { return nil }
+        var info = proc_bsdinfo()
+        let length = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, length) == length else { return nil }
+        var path = [UInt8](repeating: 0, count: 4096)
+        let count = proc_pidpath(pid_t(info.pbi_ppid), &path, UInt32(path.count))
+        return count > 0 ? String(decoding: path[0..<Int(count)], as: UTF8.self) : nil
+    }
+
     public func shutdown() { Darwin.shutdown(fd, SHUT_RDWR) }
 
     public func readLine() -> Data? {

@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser.window.orderFront(nil)
         // 검증용: 최소화한 상태, 또는 포커스는 뺏지 않고 창만 맨 위에 둔 상태로 시작한다.
         if CommandLine.arguments.contains("--minimized") { browser.window.miniaturize(nil) }
+        store.followsAI = CommandLine.arguments.contains("--follow-ai")
         if CommandLine.arguments.contains("--on-top") { browser.window.orderFrontRegardless() }
     }
 

@@ -12,7 +12,6 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 Toolbar(browser: browser, tab: browser.store.selected)
                 if browser.showsFind { FindBar(browser: browser) }
-                ForEach(browser.store.approvals.pending) { ApprovalBar(approvals: browser.store.approvals, request: $0) }
                 Divider()
                 WebArea(view: browser.store.container)
                     .overlay {
@@ -20,6 +19,11 @@ struct BrowserView: View {
                             ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
                         }
                     }
+                    .overlay(alignment: .top) { RequestBars(store: browser.store) }
+            }
+            if browser.activityShown {
+                Divider()
+                ActivityPanel(browser: browser).frame(width: 270)
             }
         }
         .ignoresSafeArea()
@@ -75,6 +79,10 @@ private struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
+            if browser.store.sessions.contains(where: { $0.connected && !$0.isPaused }) {
+                icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
+            }
+            icon("sidebar.right", "AI 활동") { browser.toggleActivity() }
         }
         // 사이드바를 접으면 창 버튼 자리를 비운다.
         .padding(.leading, browser.showsSidebar ? 12 : 84)
@@ -113,25 +121,6 @@ private struct FindBar: View {
         .padding(.horizontal, 12).padding(.bottom, 8)
         .onChange(of: browser.findFocus, initial: true) { focused = true }
         .onChange(of: browser.findText) { browser.findMissed = false }
-    }
-}
-
-private struct ApprovalBar: View {
-    let approvals: Approvals
-    let request: Approvals.Request
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "hand.raised.fill").foregroundStyle(.purple)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(request.title).bold()
-                Text(request.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            Spacer()
-            Button("거절") { approvals.answer(request.id, false) }
-            Button("허용") { approvals.answer(request.id, true) }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.purple.opacity(0.15))
     }
 }
 
@@ -177,9 +166,9 @@ private struct Sidebar: View {
     private var store: TabStore { browser.store }
 
     /// AI의 탭은 연결별로 묶는다.
-    private var aiGroups: [(id: Int, tabs: [Tab])] {
+    private var aiGroups: [(id: Int, session: Session, tabs: [Tab])] {
         Dictionary(grouping: store.tabs.filter { $0.owner != nil }) { $0.owner!.id }
-            .sorted { $0.key < $1.key }.map { (id: $0.key, tabs: $0.value) }
+            .sorted { $0.key < $1.key }.map { (id: $0.key, session: $0.value[0].owner!, tabs: $0.value) }
     }
 
     var body: some View {
@@ -191,7 +180,7 @@ private struct Sidebar: View {
                     }
                     ForEach(store.tabs.filter { $0.owner == nil }) { TabRow(tab: $0, store: store) }
                     ForEach(aiGroups, id: \.id) { group in
-                        header("AI \(group.id)") {
+                        header(group.session.label) {
                             Button("모두 닫기", systemImage: "xmark") { group.tabs.forEach(store.close) }.help("이 AI의 탭 모두 닫기")
                         }.padding(.top, 10)
                         ForEach(group.tabs) { TabRow(tab: $0, store: store) }
@@ -225,7 +214,7 @@ private struct TabRow: View {
                     ProgressView().controlSize(.mini)
                 } else {
                     Image(systemName: tab.loadError != nil ? "exclamationmark.triangle" : tab.profile == .ai ? "sparkles" : "globe")
-                        .foregroundStyle(tab.profile == .ai ? AnyShapeStyle(.purple) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(tab.profile == .ai ? AnyShapeStyle(tab.owner?.color ?? .purple) : AnyShapeStyle(.secondary))
                 }
             }.frame(width: 16)
             Text(tab.label).lineLimit(1).truncationMode(.tail)

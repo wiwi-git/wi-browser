@@ -17,7 +17,7 @@ final class DownloadItem: Identifiable {
     }
 }
 
-/// 사용자의 탭에서 시작한 다운로드만 받는다. AI 탭의 다운로드는 `TabStore`가 막는다.
+/// 허용된 다운로드를 받는다. AI 탭의 다운로드는 `TabStore`가 먼저 사용자에게 묻는다.
 @MainActor @Observable
 final class Downloads: NSObject {
     private(set) var items: [DownloadItem] = []
@@ -75,6 +75,13 @@ extension Downloads: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
-        active.removeValue(forKey: ObjectIdentifier(download))?.state = .failed(error.localizedDescription)
+        // 저장할 곳을 정하기 전에 실패하면 항목이 없으므로 만들어서 알린다.
+        let item = active.removeValue(forKey: ObjectIdentifier(download)) ?? {
+            let name = download.originalRequest?.url?.lastPathComponent ?? "다운로드"
+            let item = DownloadItem(name: name, file: folder.appending(path: name))
+            items.insert(item, at: 0)
+            return item
+        }()
+        item.state = .failed(error.localizedDescription)
     }
 }

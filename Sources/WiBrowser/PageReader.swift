@@ -15,6 +15,8 @@ enum PageReader {
         var secret: Bool?
         var disabled: Bool?
         var editable: Bool?
+        var name: String?
+        var box: Box?
     }
 
     private static func run<T: Decodable>(
@@ -70,6 +72,7 @@ enum PageReader {
         let (_, frame) = try await target(ref, in: tab)
         let spot = try await run(Spot.self, "__wi.locate(n)", ["n": ref.number], in: frame, of: tab)
         var point = try check(spot, frame: ref.frame)
+        let inner = point
         if let frame {
             let path = try await run([Int]?.self, "__wi.path()", in: frame, of: tab)
             guard var path else { throw stale }
@@ -80,7 +83,10 @@ enum PageReader {
                 point = try check(outer, frame: nil)
             }
         }
-        return (point, spot)
+        var placed = spot
+        placed.box?.x? += point.x - inner.x
+        placed.box?.y? += point.y - inner.y
+        return (point, placed)
     }
 
     private static func frame(at path: [Int], in tab: Tab) async throws -> WKFrameInfo? {
@@ -108,7 +114,7 @@ enum PageReader {
 
     // MARK: 2단계 도구
 
-    private struct Box: Decodable {
+    struct Box: Decodable {
         var x: Double?
         var y: Double?
         var width: Double?
@@ -200,20 +206,36 @@ enum PageReader {
         return rects
     }
 
-    /// 그 좌표에 있는 요소의 종류. 프레임 안까지 따라 들어간다.
-    static func control(at point: CGPoint, in tab: Tab) async throws -> (tag: String, type: String) {
-        struct Hit: Decodable { var frame: Int?; var x: Double?; var y: Double?; var tag: String?; var type: String? }
-        var path: [Int] = []
+    private struct Hit: Decodable { var frame: Int?; var x: Double?; var y: Double?; var intent: Intent? }
+
+    /// 그 좌표를 누르면 반응할 요소. 프레임 안까지 따라 들어간다.
+    static func intent(at point: CGPoint, in tab: Tab) async throws -> Intent {
         var point = point
-        for _ in 0..<6 {
-            let frame = try await self.frame(at: path, in: tab)
+        return try await follow(tab) { frame in
             let hit = try await run(Hit.self, "__wi.at(x, y)", ["x": point.x, "y": point.y], in: frame, of: tab)
-            guard let index = hit.frame else { return (hit.tag ?? "", hit.type ?? "") }
-            guard index >= 0, let x = hit.x, let y = hit.y else { return ("iframe", "") }
-            path.append(index)
-            point = CGPoint(x: x, y: y)
+            point = CGPoint(x: hit.x ?? 0, y: hit.y ?? 0)
+            return hit
         }
-        return ("iframe", "")
+    }
+
+    /// 키를 받을 요소.
+    static func focused(_ tab: Tab) async throws -> Intent {
+        try await follow(tab) { try await run(Hit.self, "__wi.focus()", in: $0, of: tab) }
+    }
+
+    private static func follow(_ tab: Tab, _ step: (WKFrameInfo?) async throws -> Hit) async throws -> Intent {
+        var path: [Int] = []
+        while path.count < 8 {
+            let frame = try await self.frame(at: path, in: tab)
+            let hit = try await step(frame)
+            if var intent = hit.intent {
+                intent.host = frame?.securityOrigin.host
+                return intent
+            }
+            guard let index = hit.frame, index >= 0 else { break }
+            path.append(index)
+        }
+        throw ToolError("unreachable", "이 프레임 안의 요소를 확인할 수 없어 조작하지 않았습니다. 사용자에게 알리세요.")
     }
 
     /// 요소가 든 문서의 도메인.

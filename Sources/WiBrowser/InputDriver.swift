@@ -7,12 +7,16 @@ import WiProtocol
 @MainActor
 enum InputDriver {
     private static var eventNumber = 0
+    /// WebKit은 페이지가 쓰지 않은 키를 앱으로 다시 보낸다. 사용자의 입력과 구분하려고 보낸 시각을 기억한다.
+    private static var sentKeys: [TimeInterval] = []
+    static func isOurs(_ event: NSEvent) -> Bool { sentKeys.contains(event.timestamp) }
 
     static func click(at css: CGPoint, in webView: WKWebView, count: Int = 1) async throws {
         try send(.mouseMoved, at: css, to: webView, count: 0)
         for index in 1...count {
             try send(.leftMouseDown, at: css, to: webView, count: index)
-            try await Task.sleep(for: .milliseconds(30))
+            // 도중에 멈춰도 버튼을 누른 채로 두지 않는다.
+            try? await Task.sleep(for: .milliseconds(30))
             try send(.leftMouseUp, at: css, to: webView, count: index)
         }
     }
@@ -93,6 +97,7 @@ enum InputDriver {
                     characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false,
                     keyCode: UInt16(key.code))
             else { throw ToolError("input_failed", "키 이벤트를 만들지 못했습니다.") }
+            sentKeys = sentKeys.suffix(20) + [event.timestamp]
             if type == .keyDown { webView.keyDown(with: event) } else { webView.keyUp(with: event) }
         }
     }

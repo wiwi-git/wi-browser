@@ -28,7 +28,15 @@ final class ControlServer: Sendable {
     }
 
     private static func serve(_ socket: LineSocket, id: Int, router: ToolRouter) {
-        let session = DispatchQueue.main.sync { MainActor.assumeIsolated { Session(id: id) } }
+        let program = socket.peerParent ?? ""
+        let session = DispatchQueue.main.sync {
+            MainActor.assumeIsolated {
+                let session = Session(id: id)
+                session.program = program
+                return session
+            }
+        }
+        defer { DispatchQueue.main.async { MainActor.assumeIsolated { router.end(session) } } }
         while let line = socket.readLine() {
             let done = DispatchSemaphore(value: 0)
             Task { @MainActor in

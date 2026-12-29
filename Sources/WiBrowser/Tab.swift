@@ -20,14 +20,6 @@ enum Profile: String, Codable {
     }
 }
 
-/// MCP 연결 하나.
-@MainActor @Observable
-final class Session {
-    let id: Int
-    var currentTab: Tab?
-    init(id: Int) { self.id = id }
-}
-
 @MainActor @Observable
 final class Tab: Identifiable {
     let id: Int
@@ -58,6 +50,16 @@ final class Tab: Identifiable {
     @ObservationIgnored var notices: [String] = []
     /// 사용자가 승인한 업로드. 승인한 도메인이 파일을 요청할 때 한 번만 넘긴다.
     @ObservationIgnored var approvedUpload: (file: URL, host: String)?
+    /// 마지막으로 위험 동작을 승인받은 시각. 그 동작이 띄운 확인창만 사용자에게 다시 묻는다.
+    @ObservationIgnored var lastApproval: Date?
+    /// 마지막 화면 그림의 크기. 창 크기가 바뀌면 그림의 좌표를 쓸 수 없다.
+    @ObservationIgnored var shotSize: CGSize?
+    @ObservationIgnored private(set) lazy var cursor: AICursor? = owner.map {
+        let cursor = AICursor(session: $0)
+        cursor.frame = webView.bounds
+        webView.addSubview(cursor)
+        return cursor
+    }
     @ObservationIgnored var lastCrash: Date?
     /// 복원했지만 아직 열지 않은 상태. 탭을 선택할 때 불러온다.
     @ObservationIgnored private(set) var pending: SavedTab?

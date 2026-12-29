@@ -10,6 +10,11 @@ final class BrowserWindow: NSObject {
     @ObservationIgnored let window: NSWindow
     var showsSidebar = true
     var showsFind = false
+    /// nil이면 AI가 연결됐을 때 저절로 보인다.
+    private var activityChoice: Bool?
+    private var isWide = true
+    @ObservationIgnored private var monitor: Any?
+    var activityShown: Bool { isWide && (activityChoice ?? !store.sessions.isEmpty) }
     var findText = ""
     var findMissed = false
     /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
@@ -34,6 +39,9 @@ final class BrowserWindow: NSObject {
         window.contentView = host
         window.center()
         window.setFrameAutosaveName("main")
+        window.delegate = self
+        isWide = window.frame.width >= 860
+        watchUserInput()
     }
 
     private var page: WKWebView? { store.selected?.webView }
@@ -56,6 +64,48 @@ final class BrowserWindow: NSObject {
     @objc func closeTab() { if let tab = store.selected { store.close(tab) } }
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() { showsSidebar.toggle() }
+    @objc func toggleActivity() {
+        let show = !activityShown
+        activityChoice = show
+        if show, !isWide { window.setContentSize(NSSize(width: 960, height: window.contentLayoutRect.height)) }
+    }
+    @objc func pauseAll() {
+        for session in store.sessions where session.connected { store.pause(session, "일시정지") }
+    }
+
+    /// 사용자가 AI 탭을 누르거나 글을 치면 그 AI를 멈춘다. AI의 입력은 웹뷰로 바로 가므로 여기를 지나지 않는다.
+    private func watchUserInput() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .keyDown, .keyUp]) {
+            [weak self] event in
+            MainActor.assumeIsolated {
+                // 페이지가 쓰지 않은 AI의 키를 WebKit이 돌려보낸 것. 주소창 등 다른 칸에 들어가지 않게 버린다.
+                if event.type == .keyDown || event.type == .keyUp, InputDriver.isOurs(event) { return true }
+                guard let self else { return false }
+                if self.isExtraClick(event) { return true }
+                self.noticeUser(event)
+                return false
+            } ? nil : event
+        }
+    }
+
+    /// 승인 버튼을 두 번 누르면 첫 클릭에 막대가 사라진다. 두 번째 클릭이 그 자리의 페이지를 누르지 않게 버린다.
+    private func isExtraClick(_ event: NSEvent) -> Bool {
+        (event.type == .leftMouseDown || event.type == .leftMouseUp) && event.window === window && event.clickCount > 1
+            && Date.now.timeIntervalSince(store.approvals.lastAnswer) < NSEvent.doubleClickInterval + 0.3
+    }
+
+    private func noticeUser(_ event: NSEvent) {
+        guard event.window === window, let tab = store.selected, let session = tab.owner,
+            session.connected, session.handover == nil, !session.isPaused
+        else { return }
+        let target: NSView? = switch event.type {
+        case .leftMouseDown, .rightMouseDown: window.contentView?.superview?.hitTest(event.locationInWindow)
+        case .keyDown: event.modifierFlags.contains(.command) ? nil : window.firstResponder as? NSView
+        default: nil
+        }
+        if target?.isDescendant(of: tab.webView) == true { store.pause(session, "사용자가 조작함") }
+    }
+
     @objc func back() { page?.goBack() }
     @objc func forward() { page?.goForward() }
     @objc func reload() {
@@ -94,4 +144,8 @@ final class BrowserWindow: NSObject {
         configuration.wraps = true
         findMissed = (try? await page.find(findText, configuration: configuration))?.matchFound != true
     }
+}
+
+extension BrowserWindow: NSWindowDelegate {
+    func windowDidResize(_ notification: Notification) { isWide = window.frame.width >= 860 }
 }

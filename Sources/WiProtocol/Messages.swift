@@ -5,8 +5,11 @@ public struct ToolRequest: Codable, Sendable {
     public var id: Int
     public var tool: String
     public var args: ToolArguments
+    /// MCP 클라이언트가 밝힌 이름. 화면 표시용이며 권한의 근거로 믿지 않는다.
+    public var client: String?
 
-    public init(id: Int, tool: String, args: ToolArguments) {
+    public init(id: Int, tool: String, args: ToolArguments, client: String? = nil) {
+        self.client = client
         self.id = id
         self.tool = tool
         self.args = args
@@ -34,6 +37,7 @@ public struct ToolArguments: Codable, Sendable {
     public var x: Double?
     public var y: Double?
     public var path: String?
+    public var reason: String?
 
     public init() {}
 }

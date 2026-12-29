@@ -199,7 +199,53 @@ enum PageScript {
     };
     let p = spot();
     if (p.error === 'offscreen' || p.error === 'covered') { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = spot(); }
-    return { ...p, tag: el.localName, type: el.type || '', secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type] };
+    return { ...p, tag: el.localName, type: el.type || '', secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(el) };
+  };
+  const boxOf = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
+
+  // --- 무엇을 누르는지 ---
+  // 폼 안의 칸 이름이 폼의 속성을 가릴 수 있어(name="method") 원래 함수를 직접 부른다.
+  const attr = (el, n) => Element.prototype.getAttribute.call(el, n) || '';
+  const isMultiline = el => el.localName === 'textarea' || el.isContentEditable;
+  const isEditable = el => el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type] && el.type !== 'hidden';
+  const editables = root => [...root.querySelectorAll('input,textarea,select,[contenteditable]')].filter(e => (e.localName === 'select' || isEditable(e)) && e.getClientRects().length);
+  const isSearch = (field, form, all) => {
+    if (all.some(e => secret(e) || e !== field && isMultiline(e))) return false;
+    if (form && (attr(form, 'role') === 'search' || /search|query/i.test(attr(form, 'action')))) return true;
+    if (!field) return false;
+    if (field.type === 'search' || Element.prototype.closest.call(field, '[role=search],search')) return true;
+    return [nameOf(field), attr(field, 'name'), attr(field, 'id'), attr(field, 'placeholder')].some(s => /검색|찾기|search|query|keyword/i.test(s) || /^(q|s|wd)$/.test(s));
+  };
+  const intentOf = hit => {
+    let el = null;
+    for (let n = hit; n && n !== document.body && !el; n = parentOf(n)) {
+      if (n.nodeType !== 1) continue;
+      const parent = n.parentElement;
+      if (roleOf(n, getComputedStyle(n), !!parent && getComputedStyle(parent).cursor === 'pointer')) el = n;
+    }
+    el ||= hit?.closest?.('label')?.control;
+    if (!el) return { tag: hit?.localName || '', type: '', role: '', name: '', hint: '', href: '', submit: false, editable: false, multiline: false, search: false, form: null, fields: [] };
+    const editable = isEditable(el), form = el.form || null, root = el.getRootNode();
+    const mine = form ? editables(root).filter(e => e.form === form) : editables(root).filter(inView);
+    const field = editable ? el : mine.find(e => e.localName !== 'select');
+    const search = isSearch(field, form, form ? mine : []);
+    const submit = !!form && (el.localName === 'button' && el.type === 'submit' || el.localName === 'input' && /^(submit|image)$/.test(el.type));
+    const main = submit ? el : form && [...root.querySelectorAll('button,input')].find(e => e.form === form && /^(submit|image)$/.test(e.type));
+    const post = form && /^post$/i.test(submit && attr(el, 'formmethod') || attr(form, 'method'));
+    const name = nameOf(el);
+    return {
+      tag: el.localName, type: el.type || '', role: roleOf(el, getComputedStyle(el), false) || '', name,
+      hint: name ? '' : cut(squash([attr(el, 'data-testid'), attr(el, 'data-action'), attr(el, 'id'), attr(el, 'class')].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ')), 200),
+      href: el.localName === 'a' && !/^#|^$/.test(attr(el, 'href')) ? el.href : '',
+      submit, editable, multiline: editable && isMultiline(el), search: editable && search,
+      form: form && { post: !!post, search, long: mine.some(isMultiline), label: main ? nameOf(main) : '' },
+      fields: mine.filter(e => !secret(e)).map(e => [nameOf(e), squash(e.localName === 'select' ? e.selectedOptions[0]?.label : e.isContentEditable ? e.innerText : e.value)]).filter(p => p[1]).slice(0, 5).map(p => `${cut(p[0], 30)}: ${cut(p[1], 120)}`),
+    };
+  };
+  W.focus = () => {
+    const el = activeElement();
+    if (el && /^i?frame$/.test(el.localName)) return { frame: frameIndex(el), x: 0, y: 0 };
+    return { intent: intentOf(el === document.body ? null : el) };
   };
   // --- 본문 ---
   W.text = () => {
@@ -255,10 +301,8 @@ enum PageScript {
   W.frameOrigin = i => { const el = frameElement(i); return el ? origin(el) : { error: 'stale_ref' }; };
   W.at = (x, y) => {
     const el = deepElementAt(x, y);
-    if (!el) return {};
-    if (/^i?frame$/.test(el.localName)) { const o = origin(el); return { frame: frameIndex(el), x: x - o.x, y: y - o.y }; }
-    const control = el.closest('select,input') || el.closest('label')?.control;
-    return { tag: control?.localName || el.localName, type: control?.type || '' };
+    if (el && /^i?frame$/.test(el.localName)) { const o = origin(el); return { frame: frameIndex(el), x: x - o.x, y: y - o.y }; }
+    return { intent: intentOf(el) };
   };
   W.rect = n => {
     const el = elementOf(n);

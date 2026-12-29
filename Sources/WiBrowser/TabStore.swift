@@ -9,18 +9,23 @@ final class TabStore: NSObject {
     private(set) var tabs: [Tab] = []
     private(set) var selected: Tab?
     let downloads: Downloads
-    let approvals = Approvals()
+    let gate: PolicyGate
+    var approvals: Approvals { gate.approvals }
+    private(set) var sessions: [Session] = []
     @ObservationIgnored let container = NSView()
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration] = [:]
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private let certificates = CertificateExceptions()
+    /// 검증용: AI가 연 탭을 바로 앞에 보인다.
+    @ObservationIgnored var followsAI = false
     @ObservationIgnored var pickFiles = Dialogs.pickFiles
     private let paths: AppPaths
 
     init(paths: AppPaths = AppPaths()) {
         self.paths = paths
         downloads = Downloads(folder: paths.downloads)
+        gate = PolicyGate(approvals: Approvals(), permissions: SitePermissions(paths: paths))
         super.init()
         for profile in [Profile.personal, .ai] {
             let configuration = WKWebViewConfiguration()
@@ -113,7 +118,40 @@ final class TabStore: NSObject {
             let near = mine.last { ($0.id) < tab.id } ?? mine.first
             if let near { select(near) } else { open(nil, select: true) }
         }
+        dropFinishedSessions()
         saveSoon()
+    }
+
+    // MARK: AI 연결
+
+    func join(_ session: Session) {
+        if !sessions.contains(where: { $0 === session }) { sessions.append(session) }
+    }
+
+    func leave(_ session: Session) {
+        session.connected = false
+        session.handover = nil
+        session.cancelRunning?()
+        approvals.cancel(session)
+        dropFinishedSessions()
+    }
+
+    /// 연결이 끝났어도 탭이 남아 있으면 기록을 볼 수 있게 둔다.
+    private func dropFinishedSessions() {
+        sessions.removeAll { session in !session.connected && !tabs.contains { $0.owner === session } }
+    }
+
+    func pause(_ session: Session, _ reason: String) {
+        session.pause(reason)
+        approvals.cancel(session)
+    }
+
+    func setPermission(_ host: String, _ level: SitePermissions.Level?) {
+        gate.permissions.set(host, level)
+        // 이미 열린 페이지에 들어 있는 차단된 프레임을 걷어낸다.
+        for tab in tabs where tab.owner != nil {
+            if tab.frames.values.contains(where: { gate.permissions.level($0.securityOrigin.host) == .block }) { tab.webView.reload() }
+        }
     }
 
     func tab(for webView: WKWebView?) -> Tab? { tabs.first { $0.webView === webView } }
@@ -169,7 +207,11 @@ extension TabStore: WKScriptMessageHandler {
 extension TabStore: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let tab = tab(for: webView), let url = action.request.url else { return .cancel }
-        if action.shouldPerformDownload { return allowDownload(tab, url) ? .download : .cancel }
+        if tab.owner != nil, gate.permissions.level(url.host() ?? "") == .block {
+            tab.notices.append("사용자가 차단한 사이트라 열지 않았습니다: \(url.host() ?? "")")
+            return .cancel
+        }
+        if action.shouldPerformDownload { return await allowDownload(tab, url) ? .download : .cancel }
         let scheme = url.scheme?.lowercased() ?? ""
         if !["http", "https", "about", "blob", "data"].contains(scheme) {
             // mailto: 같은 다른 앱의 주소는 사용자가 직접 눌렀을 때만 넘긴다.
@@ -193,14 +235,18 @@ extension TabStore: WKNavigationDelegate {
         let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
         guard !response.canShowMIMEType || disposition.lowercased().hasPrefix("attachment") else { return .allow }
         guard let tab = tab(for: webView) else { return .cancel }
-        return allowDownload(tab, response.response.url) ? .download : .cancel
+        return await allowDownload(tab, response.response.url) ? .download : .cancel
     }
 
-    /// AI의 다운로드는 승인 화면이 생기는 3단계까지 막는다.
-    private func allowDownload(_ tab: Tab, _ url: URL?) -> Bool {
-        guard tab.owner != nil else { return true }
-        tab.notices.append("다운로드를 막았습니다. 사용자가 직접 받아야 합니다: \(url?.lastPathComponent ?? "")")
-        return false
+    /// AI의 다운로드는 사용자에게 묻는다. 도구 결과는 답을 기다리지 않고, 답은 다음 결과에 실린다.
+    private func allowDownload(_ tab: Tab, _ url: URL?) async -> Bool {
+        guard let session = tab.owner else { return true }
+        let name = PolicyGate.oneLine(url?.lastPathComponent ?? "", 80), host = url?.host() ?? ""
+        if session.isPaused { return false }
+        tab.notices.append("다운로드는 사용자의 승인을 기다리는 중입니다: \(name)")
+        let answer = await approvals.ask("\(session.label)이(가) \(host)에서 파일을 받으려고 합니다", detail: name, session: session)
+        tab.notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
+        return answer == .allow
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -320,6 +366,15 @@ extension TabStore: WKUIDelegate {
         aiResult: String
     ) async -> String? {
         guard let tab = tab(for: webView) else { return nil }
+        // 방금 승인한 동작이 띄운 확인창은 사용자가 답한다. 나머지는 취소한다.
+        if let session = tab.owner, buttons.count == 2, input == nil, !session.isPaused,
+            let approved = tab.lastApproval, Date.now.timeIntervalSince(approved) < 5
+        {
+            let answer = await approvals.ask(
+                "\(frame.securityOrigin.host)의 확인창", detail: PolicyGate.oneLine(message, 300), session: session, timeout: 20)
+            tab.notices.append("확인창에 사용자가 답함(\(answer == .allow ? "확인" : "취소")): \(message.prefix(300))")
+            return answer == .allow ? "" : nil
+        }
         guard tab.owner == nil, let window = webView.window else {
             tab.notices.append("알림창(\(aiResult)): \(message.prefix(300))")
             return nil

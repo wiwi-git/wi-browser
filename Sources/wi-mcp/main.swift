@@ -6,13 +6,16 @@ import WiProtocol
 actor AppLink {
     private var socket: LineSocket?
     private var nextID = 0
+    private var client: String?
+
+    func introduce(_ name: String) { client = name }
 
     func call(_ tool: String, _ args: ToolArguments) -> ToolResponse {
         nextID += 1
         do {
             let link = try socket ?? ControlSocket.connect()
             socket = link
-            try link.send(ToolRequest(id: nextID, tool: tool, args: args))
+            try link.send(ToolRequest(id: nextID, tool: tool, args: args, client: client))
             guard let line = link.readLine() else {
                 throw ToolError("disconnected", "앱과 연결이 끊겼습니다. 다시 시도하세요. 이전 ref는 쓸 수 없습니다.")
             }
@@ -25,7 +28,9 @@ actor AppLink {
 }
 
 let link = AppLink()
-let server = Server(name: "wi-browser", version: "0.0.1")
+let server = Server(
+    info: .init(name: "wi-browser", version: "0.0.1"),
+    admissionCheck: { context in if let name = context.clientInfo?.name { await link.introduce(name) } })
 
 func property(_ type: String, _ description: String) -> Value {
     ["type": .string(type), "description": .string(description)]
@@ -65,6 +70,7 @@ func add(_ name: String, _ description: String, _ properties: [String: Value], r
         args.x = number(input["x"])
         args.y = number(input["y"])
         args.path = input["path"]?.stringValue
+        args.reason = input["reason"]?.stringValue
         let response = await link.call(name, args)
         if let image = response.image.flatMap({ Data(base64Encoded: $0) }) {
             return .init(content: [.text(response.text), .image(image, mimeType: "image/jpeg")])
@@ -126,6 +132,10 @@ await add(
     "upload", "파일을 첨부한다. 사용자가 앱에서 승인해야 하며 최대 50초 기다린다.",
     ["ref": property("string", "파일 칸이나 첨부 버튼"), "path": property("string", "파일의 절대 경로"), "tab": tab],
     required: ["ref", "path"])
+
+await add(
+    "ask_user", "로그인, 비밀번호, 본인 확인처럼 사용자가 직접 해야 하는 일을 부탁하고 끝날 때까지 기다린다. 최대 50초 기다리며, 안 끝났으면 다시 호출한다.",
+    ["reason": property("string", "사용자가 할 일을 한 문장으로"), "tab": tab], required: ["reason"])
 
 try await server.start(transport: StdioTransport())
 try await server.waitUntilFinished()
