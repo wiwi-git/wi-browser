@@ -52,7 +52,7 @@ private struct HandoverBar: View {
     }
 }
 
-/// 밀린 보안 업데이트. AI가 답을 기다리는 것보다 아래에 둔다.
+/// 밀린 macOS와 Safari의 보안 업데이트. 이 앱의 새 버전으로 읽히지 않게, 무엇의 업데이트이고 어디서 설치하는지 늘 밝힌다. AI가 답을 기다리는 것보다 아래에 둔다.
 private struct SecurityBar: View {
     let browser: BrowserWindow
     private var security: SecurityUpdates { browser.security }
@@ -61,25 +61,27 @@ private struct SecurityBar: View {
         if !security.shown.isEmpty {
             Bar(
                 icon: "exclamationmark.shield.fill", color: security.isExploited ? .red : .orange,
-                title: security.isExploited ? "실제 공격에 쓰인 취약점을 고친 업데이트가 있습니다" : "보안 업데이트가 있습니다", detail: detail
+                title: "\(names) 보안 업데이트가 있습니다" + (security.isExploited ? ": 실제 공격에 쓰인 취약점" : ""), detail: detail
             ) {
                 ForEach(security.shown) { item in
                     if let page = item.page { Button("\(item.product.rawValue) 설명") { browser.store.open(page, select: true) } }
                 }
                 Button("나중에") { security.later() }
-                Button("업데이트 열기") { security.openSoftwareUpdate() }
+                Button("시스템 설정 열기") { security.openSoftwareUpdate() }
             }
         } else if security.isChecking {
             // 스스로 확인할 때는 알리지 않는다.
             EmptyView()
         } else if let answer = security.answer {
-            Bar(icon: "checkmark.shield", color: .secondary, title: "보안 업데이트", detail: answer) { Button("닫기") { security.dismissAnswer() } }
+            Bar(icon: "checkmark.shield", color: .secondary, title: "macOS와 Safari 보안 업데이트", detail: answer) { Button("닫기") { security.dismissAnswer() } }
         }
     }
 
+    private var names: String { security.shown.map(\.product.rawValue).joined(separator: "와 ") }
+
     private var detail: String {
         let lines = security.shown.map { "\($0.product.rawValue) \($0.installed) → \($0.latest): 보안 문제 \($0.fixes)건" + ($0.exploited.isEmpty ? "" : ", 실제 공격에 쓰인 것 \($0.exploited.count)건") }
-        return (lines + ["웹페이지를 여는 엔진은 macOS에 들어 있어, 위브라우저가 아니라 시스템 설정의 소프트웨어 업데이트에서 설치합니다."]).joined(separator: "\n")
+        return (lines + ["Apple의 업데이트이며 시스템 설정에서 설치합니다. wi-browser 앱의 업데이트가 아닙니다."]).joined(separator: "\n")
     }
 }
 

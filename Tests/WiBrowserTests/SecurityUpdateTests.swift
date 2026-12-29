@@ -76,10 +76,10 @@ extension BrowserTests {
     @Test func 직접_확인하면_답하고_이상한_피드는_믿지_않는다() async throws {
         let security = make([.macOS: "26.7.10", .safari: "27.3.1"])
         await security.checkNow()
-        #expect(security.answer == "밀린 보안 업데이트가 없습니다. macOS 26.7.10, Safari 27.3.1")
+        #expect(security.answer == "밀린 것이 없습니다(macOS 26.7.10, Safari 27.3.1). wi-browser 앱의 새 버전은 확인하지 않습니다.")
         security.download = { _ in Data("<html>".utf8) }
         await security.checkNow()
-        #expect(security.answer?.hasPrefix("보안 업데이트를 확인하지 못했습니다.") == true)
+        #expect(security.answer?.hasPrefix("확인하지 못했습니다.") == true)
         // 피드에 없는 macOS면 최신이라고 하지 않는다.
         let unknown = make([.macOS: "28.0", .safari: "28.0"])
         await unknown.checkNow()

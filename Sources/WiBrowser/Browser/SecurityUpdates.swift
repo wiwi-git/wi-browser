@@ -85,10 +85,10 @@ final class SecurityUpdates {
         let problem = await fetch()
         compare()
         if let problem {
-            answer = "보안 업데이트를 확인하지 못했습니다. \(problem)"
+            answer = "확인하지 못했습니다. \(problem)"
         } else if pending.isEmpty {
             let versions = installed()
-            answer = "밀린 보안 업데이트가 없습니다. " + Product.allCases.compactMap { product in versions[product].map { "\(product.rawValue) \($0)" } }.joined(separator: ", ")
+            answer = "밀린 것이 없습니다(" + Product.allCases.compactMap { product in versions[product].map { "\(product.rawValue) \($0)" } }.joined(separator: ", ") + "). wi-browser 앱의 새 버전은 확인하지 않습니다."
         }
     }
 
