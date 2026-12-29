@@ -43,13 +43,14 @@ enum Risk: String {
     }
 
     /// 요소에 하려는 일.
-    enum Act { case click, key(String), hover }
+    enum Act { case click, key(String), hover, drop }
 
     static func of(_ intent: Intent, _ act: Act = .click) -> Risk? {
         switch act {
         case .click: click(intent)
         case .key(let key): press(key.lowercased(), on: intent)
         case .hover: nil
+        case .drop: drop(intent)
         }
     }
 
@@ -82,6 +83,11 @@ enum Risk: String {
         }
         if intent.submit, let form = intent.form { return submitting(form) }
         return nil
+    }
+
+    /// 놓는 곳에는 내용이 함께 들어 있으므로 이름 전체가 동작일 때만 고른다.
+    private static func drop(_ intent: Intent) -> Risk? {
+        of(text: intent.name, whole: true) ?? (has("휴지통|쓰레기통|\\b(trash|recycle bin)\\b", intent.name) ? .delete : nil)
     }
 
     private static func submitting(_ form: Intent.Form) -> Risk? {

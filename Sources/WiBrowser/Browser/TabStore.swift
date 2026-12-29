@@ -51,7 +51,8 @@ final class TabStore {
 
     /// 보이지 않는 탭도 숨기지 않고 선택된 탭 뒤에 둔다. 그래야 WebKit이 멈추지 않고 입력을 받는다.
     private func attach(_ configuration: WKWebViewConfiguration, _ profile: Profile, _ rules: any TabRules) -> Tab {
-        let webView = WKWebView(frame: container.bounds, configuration: configuration)
+        let type = profile == .ai ? PageView.self : WKWebView.self
+        let webView = type.init(frame: container.bounds, configuration: configuration)
         let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self] in self?.saveSoon() }
         nextID += 1
         webView.autoresizingMask = [.width, .height]

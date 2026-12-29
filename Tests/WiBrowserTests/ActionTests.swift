@@ -51,4 +51,48 @@ extension BrowserTests {
         let tip = await call(router, session, "hover", ["ref": try ref(page, "삭제")])
         #expect(tip.text.contains("설명 글 true") && agents.approvals.pending.isEmpty, "\(tip.text)")
     }
+
+    @Test func 끌어서_놓고_오른쪽_클릭한다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <style>div[role=button],section{width:160px;height:40px;background:#ddd;margin:8px} section{height:70px}</style>
+            <div role=button id=card draggable=true>카드</div>
+            <section id=done aria-label=완료함><button>완료함 자리</button></section>
+            <section id=trash><button>휴지통</button></section>
+            <div role=button id=knob style="touch-action:none">손잡이</div><p id=o></p><p id=e></p>
+            <script>
+            addEventListener('click', e => document.title += '클릭 ' + e.target.nodeName);
+            const say = t => o.textContent = t;
+            card.ondragstart = e => e.dataTransfer.setData('text/plain', '카드값');
+            card.ondragend = e => document.getElementById('e').textContent = '끝 ' + e.dataTransfer.dropEffect;
+            for (const box of [done, trash]) {
+              box.ondragover = e => e.preventDefault();
+              box.ondrop = e => { e.preventDefault(); say(box.id + ' ' + e.dataTransfer.getData('text/plain') + ' ' + e.isTrusted); };
+            }
+            let from = null;
+            knob.onpointerdown = e => { from = e.clientX; knob.setPointerCapture(e.pointerId); };
+            knob.onpointermove = e => { if (from !== null) knob.style.marginLeft = 8 + e.clientX - from + 'px'; };
+            knob.onpointerup = e => { say('옮김 ' + Math.round(e.clientX - from) + ' ' + e.isTrusted); from = null; };
+            card.oncontextmenu = e => { e.preventDefault(); say('사이트 메뉴 ' + e.isTrusted); };
+            knob.oncontextmenu = e => document.getElementById('e').textContent = '기본 메뉴';
+            </script>
+            """, session)
+        let card = try ref(page, "카드"), knob = try ref(page, "손잡이")
+        let dropped = await call(router, session, "drag", ["ref": card, "to_ref": try ref(page, "완료함 자리")])
+        #expect(dropped.text.contains("done 카드값 true"), "\(dropped.text)")
+        #expect(dropped.text.contains("끝 "), "dragend가 온다: \(dropped.text)")
+        #expect(session.currentTab?.title == "", "끌어 놓기는 클릭이 아니다: \(session.currentTab?.title ?? "")")
+        let trashed = try await call(router, session, "drag", answering: .deny, ["ref": card, "to_ref": try ref(page, "휴지통")])
+        #expect(trashed.title.contains("삭제") && trashed.response.text.contains("denied"))
+
+        let spot = try await PageReader.locate(try #require(ElementRef(knob)), in: session.currentTab!.page).point
+        let moved = await call(router, session, "drag", ["ref": knob, "to_x": Double(spot.x) + 90, "to_y": Double(spot.y)])
+        #expect(moved.text.contains("옮김 90 true"), "\(moved.text)")
+
+        let menu = await call(router, session, "click", ["ref": card, "button": "right"])
+        #expect(menu.text.contains("사이트 메뉴 true"), "\(menu.text)")
+        // 맥의 메뉴가 뜨면 여기서 멈춘다.
+        let native = await call(router, session, "click", ["ref": knob, "button": "right"])
+        #expect(native.text.contains("기본 메뉴"), "\(native.text)")
+    }
 }

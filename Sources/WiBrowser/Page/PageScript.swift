@@ -216,6 +216,12 @@ enum PageScript {
     if (field.type === 'search' || Element.prototype.closest.call(field, '[role=search],search')) return true;
     return [nameOf(field), attr(field, 'name'), attr(field, 'id'), attr(field, 'placeholder')].some(s => /검색|찾기|search|query|keyword/i.test(s) || /^(q|s|wd)$/.test(s));
   };
+  // 누를 수 없는 자리의 이름. 여러 내용을 담은 큰 상자는 그 자리의 이름이라고 볼 수 없다.
+  const ownLabel = hit => {
+    if (!hit || hit === document.body || hit === document.documentElement) return '';
+    const s = squash(attr(hit, 'aria-label')) || visibleText(hit);
+    return s.length > 60 ? '' : s;
+  };
   const intentOf = hit => {
     let el = null;
     for (let n = hit; n && n !== document.body && !el; n = parentOf(n)) {
@@ -224,7 +230,7 @@ enum PageScript {
       if (roleOf(n, getComputedStyle(n), !!parent && getComputedStyle(parent).cursor === 'pointer')) el = n;
     }
     el ||= hit?.closest?.('label')?.control;
-    if (!el) return { tag: hit?.localName || '', type: '', role: '', name: '', hint: '', href: '', submit: false, editable: false, multiline: false, search: false, form: null, fields: [] };
+    if (!el) return { tag: hit?.localName || '', type: '', role: '', name: ownLabel(hit), hint: '', href: '', submit: false, editable: false, multiline: false, search: false, form: null, fields: [] };
     const editable = isEditable(el), form = el.form || null, root = el.getRootNode();
     const mine = form ? editables(root).filter(e => e.form === form) : editables(root).filter(inView);
     const field = editable ? el : mine.find(e => e.localName !== 'select');

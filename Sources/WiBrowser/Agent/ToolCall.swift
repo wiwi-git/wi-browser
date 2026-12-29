@@ -41,6 +41,17 @@ struct ToolCall {
         return parsed
     }
 
+    /// 그림을 찍은 때와 같은 화면의 안쪽인지 본다.
+    func checkPoint(_ point: CGPoint, in tab: Tab) throws {
+        let size = tab.page.viewport
+        guard CGRect(origin: .zero, size: size).contains(point) else {
+            throw ToolError("bad_arguments", "화면 밖의 좌표입니다. screenshot으로 다시 확인하세요.")
+        }
+        if let shot = tab.page.shotSize, shot != CGSize(width: size.width.rounded(), height: size.height.rounded()) {
+            throw ToolError("stale_ref", "그림을 찍은 뒤 창 크기가 바뀌었습니다. screenshot을 다시 찍으세요.")
+        }
+    }
+
     /// 활동 패널에 지금 하는 일을 덧붙인다. 입력한 글 자체는 넘기지 않는다.
     func note(_ detail: String) { session.note(detail) }
 
@@ -94,6 +105,14 @@ struct ToolCall {
     func press(_ ref: ElementRef, count: Int = 1, with permit: Authorization) async throws {
         let (point, spot) = try await PageReader.locate(ref, in: permit.tab.page)
         try await press(at: point, box: spot.box?.rect, count: count, with: permit)
+    }
+
+    /// 사이트가 만든 메뉴를 연다. 맥의 메뉴는 뜨지 않는다.
+    func rightPress(_ ref: ElementRef, with permit: Authorization) async throws {
+        let (point, spot) = try await PageReader.locate(ref, in: permit.tab.page)
+        await pointCursor(in: permit.tab, at: point, box: spot.box?.rect)
+        try Task.checkCancellation()
+        try await InputDriver.rightClick(at: point, with: permit)
     }
 
     func press(at point: CGPoint, box: CGRect?, count: Int = 1, with permit: Authorization) async throws {

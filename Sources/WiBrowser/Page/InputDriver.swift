@@ -16,6 +16,50 @@ enum InputDriver {
         try send(.leftMouseDragged, at: css, to: permit.webView, count: 0)
     }
 
+    static func rightClick(at css: CGPoint, with permit: some InputPermit) async throws {
+        let webView = permit.webView
+        guard let page = webView as? PageView else { throw ToolError("input_failed", "이 탭에서는 오른쪽 클릭을 할 수 없습니다.") }
+        page.blockMenus()
+        try hover(at: css, with: permit)
+        try send(.rightMouseDown, at: css, to: webView, count: 1)
+        try? await Task.sleep(for: .milliseconds(30))
+        try send(.rightMouseUp, at: css, to: webView, count: 1)
+    }
+
+    /// 눌러서 옮긴 뒤 놓는다. 도중에 멈추면 처음 자리로 돌아가 놓는다.
+    static func drag(from start: CGPoint, to end: CGPoint, with permit: some InputPermit) async throws {
+        let webView = permit.webView
+        guard let page = webView as? PageView else { throw ToolError("input_failed", "이 탭에서는 끌 수 없습니다.") }
+        let path = (1...12).map { step in
+            let t = CGFloat(step) / 12
+            return CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+        }
+        try await page.capturingDrag {
+            try hover(at: start, with: permit)
+            try send(.leftMouseDown, at: start, to: webView, count: 1)
+            for point in path where !Task.isCancelled {
+                try send(.leftMouseDragged, at: point, to: webView, count: 1)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+            // 페이지가 `draggable` 요소로 끌기를 시작했으면 놓는 일도 따로 알려야 한다.
+            let views = path.map { local($0, in: webView) }
+            if await page.dropCaptured(along: Task.isCancelled ? [local(start, in: webView)] : views) {
+                // 떼지 않으면 페이지는 단추가 눌린 줄 알고 다음 누르기를 놓친다.
+                return try send(.leftMouseUp, at: end, to: webView, count: 1)
+            }
+            if Task.isCancelled { try send(.leftMouseDragged, at: start, to: webView, count: 1) }
+            try send(.leftMouseUp, at: Task.isCancelled ? start : end, to: webView, count: 1)
+        }
+    }
+
+    /// CSS 좌표를 웹뷰의 좌표로 바꾼다.
+    private static func local(_ css: CGPoint, in webView: WKWebView) -> CGPoint {
+        let scale = webView.pageZoom * webView.magnification
+        let point = CGPoint(x: css.x * scale, y: css.y * scale)
+        return webView.isFlipped ? point : CGPoint(x: point.x, y: webView.bounds.height - point.y)
+    }
+
     static func click(at css: CGPoint, count: Int = 1, with permit: some InputPermit) async throws {
         let webView = permit.webView
         try send(.mouseMoved, at: css, to: webView, count: 0)
@@ -29,20 +73,19 @@ enum InputDriver {
 
     private static func send(_ type: NSEvent.EventType, at css: CGPoint, to webView: WKWebView, count: Int) throws {
         guard let window = webView.window else { throw ToolError("not_ready", "탭이 창에 붙어 있지 않습니다.") }
-        let scale = webView.pageZoom * webView.magnification
-        var local = CGPoint(x: css.x * scale, y: css.y * scale)
-        if !webView.isFlipped { local.y = webView.bounds.height - local.y }
         eventNumber += 1
         guard
             let event = NSEvent.mouseEvent(
-                with: type, location: webView.convert(local, to: nil), modifierFlags: [],
+                with: type, location: webView.convert(local(css, in: webView), to: nil), modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: eventNumber, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0)
+                eventNumber: eventNumber, clickCount: count, pressure: [.leftMouseDown, .leftMouseDragged, .rightMouseDown].contains(type) ? 1 : 0)
         else { throw ToolError("input_failed", "마우스 이벤트를 만들지 못했습니다.") }
         switch type {
         case .leftMouseDown: webView.mouseDown(with: event)
         case .leftMouseUp: webView.mouseUp(with: event)
         case .leftMouseDragged: webView.mouseDragged(with: event)
+        case .rightMouseDown: webView.rightMouseDown(with: event)
+        case .rightMouseUp: webView.rightMouseUp(with: event)
         default: webView.mouseMoved(with: event)
         }
     }

@@ -50,7 +50,10 @@ public enum ToolCatalog {
             [.tab, .ref("이 요소 안쪽만 읽기"), .init("full", .boolean, "길이 한도를 늘려 읽기")]),
         ToolSpec(
             "click", title: "클릭", "요소를 실제 마우스 입력으로 누르고, 바뀐 부분을 돌려준다.",
-            [.ref(required: true), .tab, .init("double", .boolean, "두 번 누르기")]),
+            [
+                .ref(required: true), .tab, .init("double", .boolean, "두 번 누르기"),
+                .init("button", .string, "기본은 left. right는 사이트가 만든 메뉴만 연다", choices: ["left", "right"]),
+            ]),
         ToolSpec(
             "type", title: "입력", "입력칸의 내용을 text로 바꾸고, 바뀐 부분을 돌려준다.",
             [
@@ -101,5 +104,13 @@ public enum ToolCatalog {
         ToolSpec(
             "hover", title: "가리키기", "요소 위에 마우스를 올리고, 새로 나타난 메뉴나 설명을 돌려준다.",
             [.ref(required: true), .tab]),
+        ToolSpec(
+            "drag", title: "끌기",
+            "요소를 끌어 다른 요소 위에 놓는다. 요소 번호가 없으면 screenshot 그림의 좌표를 쓴다.",
+            [
+                .ref("끌 요소"), .init("to_ref", .string, "놓을 곳의 요소 번호"),
+                .init("x", .number, "ref 대신 시작 좌표"), .init("y", .number),
+                .init("to_x", .number, "to_ref 대신 끝 좌표"), .init("to_y", .number), .tab,
+            ]),
     ]
 }
