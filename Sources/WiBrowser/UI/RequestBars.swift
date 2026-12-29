@@ -2,11 +2,13 @@ import SwiftUI
 
 /// 답을 기다리는 일. 웹페이지 위에 겹쳐 그려 페이지의 크기가 바뀌지 않게 한다.
 struct RequestBars: View {
-    let agents: Agents
+    let browser: BrowserWindow
+    private var agents: Agents { browser.agents }
     var body: some View {
         VStack(spacing: 0) {
             ForEach(agents.approvals.pending) { ApprovalBar(approvals: agents.approvals, request: $0) }
             ForEach(agents.sessions.filter { $0.handover != nil }) { HandoverBar(session: $0, agents: agents) }
+            SecurityBar(browser: browser)
         }
     }
 }
@@ -50,6 +52,37 @@ private struct HandoverBar: View {
     }
 }
 
+/// 밀린 보안 업데이트. AI가 답을 기다리는 것보다 아래에 둔다.
+private struct SecurityBar: View {
+    let browser: BrowserWindow
+    private var security: SecurityUpdates { browser.security }
+
+    var body: some View {
+        if !security.shown.isEmpty {
+            Bar(
+                icon: "exclamationmark.shield.fill", color: security.isExploited ? .red : .orange,
+                title: security.isExploited ? "실제 공격에 쓰인 취약점을 고친 업데이트가 있습니다" : "보안 업데이트가 있습니다", detail: detail
+            ) {
+                ForEach(security.shown) { item in
+                    if let page = item.page { Button("\(item.product.rawValue) 설명") { browser.store.open(page, select: true) } }
+                }
+                Button("나중에") { security.later() }
+                Button("업데이트 열기") { security.openSoftwareUpdate() }
+            }
+        } else if security.isChecking {
+            // 스스로 확인할 때는 알리지 않는다.
+            EmptyView()
+        } else if let answer = security.answer {
+            Bar(icon: "checkmark.shield", color: .secondary, title: "보안 업데이트", detail: answer) { Button("닫기") { security.dismissAnswer() } }
+        }
+    }
+
+    private var detail: String {
+        let lines = security.shown.map { "\($0.product.rawValue) \($0.installed) → \($0.latest): 보안 문제 \($0.fixes)건" + ($0.exploited.isEmpty ? "" : ", 실제 공격에 쓰인 것 \($0.exploited.count)건") }
+        return (lines + ["웹페이지를 여는 엔진은 macOS에 들어 있어, 위브라우저가 아니라 시스템 설정의 소프트웨어 업데이트에서 설치합니다."]).joined(separator: "\n")
+    }
+}
+
 private struct Bar<Buttons: View>: View {
     let icon: String
     let color: Color
@@ -59,17 +92,29 @@ private struct Bar<Buttons: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon).foregroundStyle(color).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).bold()
-                Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(8)
+            // 좁은 창에서는 버튼을 글 아래로 내린다. 버튼의 글자가 잘리면 무엇을 누르는지 알 수 없다.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    text.frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+                    buttons.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    text.frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) { buttons.lineLimit(1) }
+                }
             }
-            Spacer()
-            buttons
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(color.opacity(0.18))
         .background(.background)
         .overlay(alignment: .bottom) { Divider() }
         .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).bold()
+            Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(8)
+        }
     }
 }

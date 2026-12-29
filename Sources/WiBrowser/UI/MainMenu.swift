@@ -18,6 +18,7 @@ enum MainMenu {
         add(menu, "wi-browser", [
             own("AI 앱 연결…", #selector(BrowserWindow.openConnections), ","),
             own("확장 프로그램…", #selector(BrowserWindow.openExtensions)),
+            own("보안 업데이트 확인", #selector(BrowserWindow.checkSecurityUpdates)),
             Item(title: "wi-browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
             Item(title: "wi-browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
         ])

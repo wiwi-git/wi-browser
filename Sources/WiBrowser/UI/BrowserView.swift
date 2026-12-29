@@ -21,7 +21,7 @@ struct BrowserView: View {
                             ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
                         }
                     }
-                    .overlay(alignment: .top) { RequestBars(agents: browser.agents) }
+                    .overlay(alignment: .top) { RequestBars(browser: browser) }
                     .overlay(alignment: .top) { SuggestionList(browser: browser) }
             }
             if browser.activityShown {

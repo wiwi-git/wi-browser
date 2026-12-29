@@ -60,7 +60,7 @@ final class FilterList: Identifiable {
     private(set) var date: Date?
     private(set) var problem: String?
     @ObservationIgnored let path: String
-    @ObservationIgnored var download: @Sendable (URL) async throws -> Data = FilterList.fetch
+    @ObservationIgnored var download: @Sendable (URL) async throws -> Data = PlainDownload.fetch
     @ObservationIgnored var minimum: Int
     @ObservationIgnored private let paths: AppPaths
 
@@ -102,19 +102,5 @@ final class FilterList: Identifiable {
 
     private static func modified(_ path: String) -> Date? {
         try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
-    }
-
-    /// 쿠키나 앱의 정보를 보내지 않는다.
-    @concurrent
-    private static func fetch(_ source: URL) async throws -> Data {
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.finishTasksAndInvalidate() }
-        var request = URLRequest(url: source, timeoutInterval: 60)
-        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url?.scheme == "https", data.count < 20_000_000 else {
-            throw ExtensionProblem("서버가 목록을 주지 않았습니다.")
-        }
-        return data
     }
 }

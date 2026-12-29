@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
             exit(1)
         }
+        if !store.paths.isTest { browser.security.start() }
         // kill로 끝낼 때도 탭과 쿠키를 저장하고 끝낸다.
         signal(SIGTERM, SIG_IGN)
         terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)

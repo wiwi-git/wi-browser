@@ -27,6 +27,7 @@ public struct AppPaths: Sendable {
     public var extensionList: String { support + "/extensions.json" }
     public var disabledFilterLists: String { support + "/extensions-lists-off.json" }
     public func filterList(_ id: String) -> String { support + "/extensions-\(id).txt" }
+    public var securityUpdates: String { support + "/security-updates.json" }
     public var history: String { support + "/history.json" }
     public var bookmarks: String { support + "/bookmarks.json" }
 
