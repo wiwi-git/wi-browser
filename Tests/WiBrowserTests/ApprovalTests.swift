@@ -9,7 +9,7 @@ import WiProtocol
 /// 권한과 승인.
 extension BrowserTests {
     /// 도구를 부르고, 승인을 물으면 답한다. 물은 제목을 함께 돌려준다.
-    private func call(
+    func call(
         _ router: ToolRouter, _ session: Session, _ tool: String, answering answer: Approvals.Answer,
         before: () async throws -> Void = {}, _ values: [String: any Sendable]
     ) async throws -> (response: ToolResponse, title: String, detail: String) {
@@ -21,7 +21,7 @@ extension BrowserTests {
         return (await response, request.title, request.detail)
     }
 
-    private func open(_ body: String, _ session: Session, extra: [String: (headers: String, body: String)] = [:]) async throws
+    func open(_ body: String, _ session: Session, extra: [String: (headers: String, body: String)] = [:]) async throws
         -> (router: ToolRouter, page: String, server: TestServer)
     {
         let server = try await TestServer(["/": (html, body)].merging(extra) { a, _ in a })

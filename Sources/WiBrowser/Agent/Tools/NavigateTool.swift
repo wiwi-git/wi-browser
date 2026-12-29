@@ -19,13 +19,7 @@ enum NavigateTool: Tool {
             return call.agents.open(url, for: call.session)
         }
         let tab = try call.tab()
-        tab.clearError()
-        tab.webView.load(URLRequest(url: url))
-        // 이전 페이지를 새 페이지로 착각하지 않도록 문서가 바뀔 때까지 기다린다.
-        let old = Set(tab.page.frames.keys)
-        for _ in 0..<100 where tab.loadError == nil && !old.isDisjoint(with: tab.page.frames.keys) {
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        try await call.load(in: tab, timeout: 10) { tab.webView.load(URLRequest(url: url)) }
         return tab
     }
 }

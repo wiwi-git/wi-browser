@@ -31,6 +31,7 @@ enum ToolRegistry {
         NavigateTool.self, SnapshotTool.self, ReadTextTool.self, ScreenshotTool.self, ClickTool.self, ClickAtTool.self,
         TypeTool.self, SelectTool.self, PressTool.self, ScrollTool.self, WaitForTool.self, UploadTool.self, TabsTool.self,
         AskUserTool.self,
+        GoTool.self,
     ]
     static func tool(_ name: String) -> (any Tool.Type)? { all.first { $0.name == name } }
 }

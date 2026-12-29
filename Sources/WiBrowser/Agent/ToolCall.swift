@@ -52,6 +52,22 @@ struct ToolCall {
         try await gate.authorize(session, tab, key: key, read)
     }
 
+    // MARK: 이동
+
+    /// 이동을 시작하고, 이전 페이지를 새 페이지로 착각하지 않도록 문서가 바뀔 때까지 기다린다.
+    func load(in tab: Tab, timeout: Double, _ start: () -> Void) async throws {
+        let old = Set(tab.page.frames.keys), oldURL = tab.webView.url, notices = tab.ai?.notices.count
+        let end = ContinuousClock.now + .seconds(timeout)
+        tab.clearError()
+        start()
+        while ContinuousClock.now < end, tab.loadError == nil, tab.ai?.notices.count == notices {
+            let isNew = old.isDisjoint(with: tab.page.frames.keys)
+            // 주소만 바뀐 이동은 새 문서를 읽는 중이 아닐 때 끝난 것으로 본다.
+            if isNew || tab.webView.url != oldURL && !tab.webView.isLoading { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     // MARK: 조작
 
     /// 조작하고, 바뀐 부분을 돌려준다.

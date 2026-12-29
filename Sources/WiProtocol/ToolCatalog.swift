@@ -95,5 +95,8 @@ public enum ToolCatalog {
             "ask_user", title: "도움 요청",
             "로그인, 비밀번호, 본인 확인처럼 사용자가 직접 해야 하는 일을 부탁하고 끝날 때까지 기다린다. 최대 50초 기다리며, 안 끝났으면 다시 호출한다.",
             [.init("reason", .string, "사용자가 할 일을 한 문장으로", required: true), .tab]),
+        ToolSpec(
+            "go", title: "앞뒤 이동", "뒤로, 앞으로 가거나 새로고침하고 페이지 내용을 돌려준다.",
+            [.init("action", .string, choices: ["back", "forward", "reload"], required: true), .tab]),
     ]
 }

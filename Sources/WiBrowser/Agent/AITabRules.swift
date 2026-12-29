@@ -29,6 +29,11 @@ final class AITabRules: TabRules {
         return false
     }
 
+    func allowsResubmission() -> Bool {
+        notices.append("이미 보낸 양식을 다시 보내게 되어 이동하지 않았습니다. 필요하면 navigate로 여세요.")
+        return false
+    }
+
     func openExternally(_ url: URL, clicked: Bool) {
         notices.append("다른 앱을 여는 주소를 막았습니다: \(url.scheme?.lowercased() ?? "")")
     }

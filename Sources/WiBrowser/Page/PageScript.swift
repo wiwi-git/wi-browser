@@ -320,7 +320,10 @@ enum PageScript {
   };
   W.hasFocus = n => { const el = elementOf(n), a = activeElement(); return !!el && !!a && contains(el, a); };
 
-  webkit.messageHandlers.wi.postMessage(W.token);
+  const announce = () => webkit.messageHandlers.wi.postMessage(W.token);
+  announce();
+  // 뒤로 가서 되살아난 문서는 스크립트를 다시 돌리지 않으므로 직접 알린다.
+  addEventListener('pageshow', e => { if (e.isTrusted && e.persisted) announce(); });
 })();
 """#
 }
