@@ -224,8 +224,12 @@ enum PageScript {
   };
   // 놓으면 지워지는 자리인지. 휴지통은 그림뿐일 때가 많아 바깥 상자의 id와 class까지 본다.
   const isTrash = hit => {
-    // 삭제 버튼이 달린 카드나 행은 휴지통이 아니다.
-    let near = hit?.querySelector?.('button,a[href],[role=button]') ? '' : ownLabel(hit);
+    const label = ownLabel(hit);
+    if (/휴지통|쓰레기통|🗑|\b(trash|recycle)\b/iu.test(label)) return true;
+    // 삭제 버튼이 달린 카드나 행은 휴지통이 아니다. 버튼의 글을 빼고 남은 글을 본다.
+    let near = label;
+    for (const b of hit?.querySelectorAll?.('button,a[href],[role=button]') || []) near = near.replace(squash(visibleText(b)), () => ' ');
+    near = near.trim() || label;
     for (let n = hit, i = 0; n && n !== document.body && i < 4; n = parentOf(n)) {
       if (n.nodeType !== 1) continue;
       i++;

@@ -272,4 +272,22 @@ extension BrowserTests {
         #expect(try await script(session, "return o.textContent") == "trash", "\(thrown.text)")
         _ = page
     }
+
+    @Test func 링크나_버튼이_든_휴지통도_알아본다() async throws {
+        let session = trusted(7)
+        let (router, _, _) = try await open("""
+            <style>div,li{display:block;width:300px;height:40px;background:#ddd;margin:4px} a,button{float:right}</style>
+            <div id=card role=button>카드</div>
+            <li id=a><a href="#x">휴지통</a></li><div id=b>여기에 놓아 삭제 <button>취소</button></div><div id=c>할 일 2 <button>삭제</button></div>
+            """, session)
+        for (id, asks) in [("a", true), ("b", true), ("c", false)] {
+            _ = await call(router, session, "screenshot")
+            let start = try await center(session, "#card"), box = try await center(session, "#\(id)")
+            // 안쪽 링크나 버튼이 아니라 상자의 빈 곳에 놓는다.
+            let done = await callAnswering(.deny, router, session, "drag", [
+                "x": Double(start.x), "y": Double(start.y), "to_x": Double(box.x), "to_y": Double(box.y),
+            ])
+            #expect(done.asked.isEmpty != asks, "\(id): \(done.asked) \(done.text)")
+        }
+    }
 }
