@@ -20,6 +20,7 @@ struct BrowserView: View {
                         }
                     }
                     .overlay(alignment: .top) { RequestBars(agents: browser.agents) }
+                    .overlay(alignment: .top) { SuggestionList(browser: browser) }
             }
             if browser.activityShown {
                 Divider()
@@ -33,6 +34,7 @@ struct BrowserView: View {
         .sheet(isPresented: $browser.showsActivityHistory) {
             ActivityHistoryView(log: browser.agents.log) { browser.showsActivityHistory = false }
         }
+        .sheet(item: $browser.library) { LibraryView(browser: browser, section: $0) }
     }
 }
 

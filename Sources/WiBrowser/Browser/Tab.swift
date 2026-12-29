@@ -30,6 +30,8 @@ final class Tab: Identifiable {
     var shownURL: URL? { failedURL ?? url }
 
     @ObservationIgnored var lastCrash: Date?
+    /// 방문 기록에 마지막으로 남긴 주소.
+    @ObservationIgnored var recordedURL: URL?
     /// 복원했지만 아직 열지 않은 상태. 탭을 선택할 때 불러온다.
     @ObservationIgnored private(set) var pending: SavedTab?
     @ObservationIgnored private var watchers: Set<AnyCancellable> = []

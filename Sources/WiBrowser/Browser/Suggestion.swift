@@ -1,0 +1,32 @@
+import Foundation
+
+/// 주소창에 쓴 글과 맞는 페이지.
+struct Suggestion: Identifiable, Equatable {
+    let url: URL
+    let title: String
+    let isBookmark: Bool
+    var id: URL { url }
+
+    /// 도메인이 그 글로 시작하는 것, 북마크, 자주 연 것, 최근에 연 것 순으로 고른다.
+    @MainActor
+    static func find(_ text: String, history: History, bookmarks: Bookmarks, limit: Int = 6) -> [Suggestion] {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return [] }
+        let saved = bookmarks.items.filter { $0.matches(query) }
+        let savedURLs = Set(saved.map(\.url))
+        let counts = Dictionary(history.visits.map { ($0.url, $0.count) }) { first, _ in first }
+        var found = saved.map { Suggestion(url: $0.url, title: $0.title, isBookmark: true) }
+        for visit in history.visits where !savedURLs.contains(visit.url) && visit.matches(query) {
+            found.append(Suggestion(url: visit.url, title: visit.title, isBookmark: false))
+        }
+        func rank(_ item: Suggestion) -> (Int, Int, Int) {
+            let host = item.url.host()?.lowercased() ?? ""
+            let starts = host.hasPrefix(query) || host.hasPrefix("www." + query)
+            return (starts ? 1 : 0, item.isBookmark ? 1 : 0, counts[item.url] ?? 0)
+        }
+        // 순위가 같으면 앞에 있던 것, 곧 최근 것을 먼저 둔다.
+        let ranked = found.enumerated().map { (offset: $0.offset, item: $0.element, rank: rank($0.element)) }
+        let sorted = ranked.sorted { $0.rank == $1.rank ? $0.offset < $1.offset : $0.rank > $1.rank }
+        return sorted.prefix(limit).map(\.item)
+    }
+}

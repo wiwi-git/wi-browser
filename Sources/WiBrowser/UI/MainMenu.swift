@@ -49,6 +49,11 @@ enum MainMenu {
             own("AI 작업 기록…", #selector(BrowserWindow.openActivityHistory)),
             own("AI 모두 멈춤", #selector(BrowserWindow.pauseAll), "."),
         ])
+        add(menu, "방문 기록", [
+            own("방문 기록 보기", #selector(BrowserWindow.openHistory), "y"),
+            own("북마크 보기", #selector(BrowserWindow.openBookmarks)),
+            own("북마크 넣기/빼기", #selector(BrowserWindow.toggleBookmark), "d"),
+        ])
         add(menu, "윈도우", [
             Item(title: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"),
             own("다음 탭", #selector(BrowserWindow.nextTab), "]", shift: true),

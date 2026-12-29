@@ -1,0 +1,90 @@
+import Foundation
+import Observation
+import WiProtocol
+
+/// 이름과 주소로 찾을 수 있는 웹페이지.
+protocol SavedPage {
+    var url: URL { get }
+    var title: String { get }
+}
+
+extension SavedPage {
+    /// 띄어 쓴 말이 모두 제목이나 주소에 있는지.
+    func matches(_ query: String) -> Bool {
+        query.split(whereSeparator: \.isWhitespace).allSatisfy {
+            title.localizedCaseInsensitiveContains($0) || url.absoluteString.localizedCaseInsensitiveContains($0)
+        }
+    }
+}
+
+extension URL {
+    /// 기록해도 되는 주소. 웹 주소만 받고, 주소에 든 이름과 비밀번호는 뺀다.
+    var recordable: URL? {
+        guard ["http", "https"].contains(scheme?.lowercased()), host() != nil,
+            var parts = URLComponents(url: self, resolvingAgainstBaseURL: false)
+        else { return nil }
+        parts.user = nil
+        parts.password = nil
+        return parts.url
+    }
+}
+
+/// 사용자가 연 페이지의 기록. 최근 것이 앞에 온다. AI가 연 페이지는 넣지 않는다.
+@MainActor @Observable
+final class History {
+    struct Visit: Codable, Identifiable, SavedPage {
+        let url: URL
+        var title: String
+        var last: Date
+        var count: Int
+        var id: URL { url }
+    }
+
+    static let limit = 5000
+    private(set) var visits: [Visit]
+    @ObservationIgnored private let file: PrivateFile<[Visit]>
+    @ObservationIgnored private var isChanged = false
+
+    init(paths: AppPaths) {
+        file = PrivateFile(path: paths.history, paths: paths)
+        visits = file.read() ?? []
+    }
+
+    func record(_ url: URL, title: String, at date: Date = .now) {
+        guard let url = url.recordable else { return }
+        var visit = Visit(url: url, title: title, last: date, count: 1)
+        if let index = visits.firstIndex(where: { $0.url == url }) {
+            let old = visits.remove(at: index)
+            visit.count = old.count + 1
+            if title.isEmpty { visit.title = old.title }
+        }
+        visits.insert(visit, at: 0)
+        if visits.count > Self.limit { visits.removeLast(visits.count - Self.limit) }
+        isChanged = true
+    }
+
+    /// 제목은 페이지를 연 뒤에 정해지거나 바뀐다.
+    func retitle(_ url: URL, _ title: String) {
+        guard !title.isEmpty, let url = url.recordable, let index = visits.firstIndex(where: { $0.url == url }),
+            visits[index].title != title
+        else { return }
+        visits[index].title = title
+        isChanged = true
+    }
+
+    func remove(_ url: URL) {
+        visits.removeAll { $0.url == url }
+        isChanged = true
+        save()
+    }
+
+    func removeAll() {
+        visits = []
+        isChanged = true
+        save()
+    }
+
+    func save() {
+        if isChanged, file.write(visits) { isChanged = false }
+    }
+}

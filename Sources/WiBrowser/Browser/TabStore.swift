@@ -9,6 +9,8 @@ final class TabStore {
     private(set) var tabs: [Tab] = []
     private(set) var selected: Tab?
     let downloads: Downloads
+    let history: History
+    let bookmarks: Bookmarks
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
     @ObservationIgnored let container = NSView()
@@ -23,6 +25,8 @@ final class TabStore {
     init(paths: AppPaths = AppPaths()) {
         self.paths = paths
         downloads = Downloads(folder: paths.downloads)
+        history = History(paths: paths)
+        bookmarks = Bookmarks(paths: paths)
         archive = TabArchive(paths: paths)
         let ai = Profile.ai.configuration(paths)
         configurations = [.personal: Profile.personal.configuration(paths), .ai: ai]
@@ -53,7 +57,10 @@ final class TabStore {
     private func attach(_ configuration: WKWebViewConfiguration, _ profile: Profile, _ rules: any TabRules) -> Tab {
         let type = profile == .ai ? PageView.self : WKWebView.self
         let webView = type.init(frame: container.bounds, configuration: configuration)
-        let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self] in self?.saveSoon() }
+        let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self, weak webView] in
+            self?.recordVisit(webView)
+            self?.saveSoon()
+        }
         nextID += 1
         webView.autoresizingMask = [.width, .height]
         webView.navigationDelegate = events
@@ -104,12 +111,23 @@ final class TabStore {
 
     // MARK: 저장과 복원
 
+    /// 사용자의 탭이 새 주소를 다 열었으면 방문 기록에 남긴다. 문서를 새로 열지 않고 주소만 바꾸는 사이트도 남는다.
+    private func recordVisit(_ webView: WKWebView?) {
+        guard let webView, !webView.isLoading, let url = webView.url, let tab = tab(for: webView),
+            tab.rules.belongsToUser, tab.loadError == nil
+        else { return }
+        if tab.recordedURL == url { return history.retitle(url, webView.title ?? "") }
+        tab.recordedURL = url
+        history.record(url, title: webView.title ?? "")
+    }
+
     /// 사용자의 탭만 저장한다. AI의 탭은 연결이 끝나면 이어서 쓸 주인이 없다.
     func save() {
         saving?.cancel()
         saving = nil
         let mine = tabs.filter(\.rules.belongsToUser)
         archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0))
+        history.save()
     }
 
     private func saveSoon() {

@@ -6,7 +6,7 @@ private let sources: [(path: String, text: String)] = {
     let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/WiBrowser").standardizedFileURL
     let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
     return files.filter { $0.pathExtension == "swift" }.compactMap { file in
-        (try? String(contentsOf: file, encoding: .utf8)).map { (String(file.path.dropFirst(root.path.count + 1)), $0) }
+        (try? String(contentsOf: file, encoding: .utf8)).map { (file.path.components(separatedBy: "/Sources/WiBrowser/").last!, $0) }
     }
 }()
 

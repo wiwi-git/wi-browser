@@ -1,0 +1,87 @@
+import SwiftUI
+
+/// 방문 기록과 북마크를 찾고, 열고, 지운다.
+struct LibraryView: View {
+    enum Section: String, CaseIterable, Identifiable {
+        case history = "방문 기록", bookmarks = "북마크"
+        var id: Self { self }
+    }
+    private struct Row: Identifiable {
+        let id: URL
+        let title: String
+        let date: Date?
+    }
+
+    let browser: BrowserWindow
+    @State var section: Section
+    @State private var query = ""
+    @State private var confirmsClear = false
+    @FocusState private var searching: Bool
+    private var store: TabStore { browser.store }
+
+    private var rows: [Row] {
+        switch section {
+        case .history: store.history.visits.filter { $0.matches(query) }.map { Row(id: $0.url, title: $0.title, date: $0.last) }
+        case .bookmarks: store.bookmarks.items.filter { $0.matches(query) }.map { Row(id: $0.url, title: $0.title, date: nil) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Picker("", selection: $section) { ForEach(Section.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer()
+                TextField("제목이나 주소로 찾기", text: $query).textFieldStyle(.roundedBorder).frame(width: 240).focused($searching)
+            }
+            list
+            HStack {
+                if section == .history {
+                    Button("기록 모두 지우기…", role: .destructive) { confirmsClear = true }.disabled(store.history.visits.isEmpty)
+                }
+                Spacer()
+                Button("닫기") { browser.library = nil }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20).frame(width: 640, height: 520)
+        .onAppear { searching = true }
+        .confirmationDialog("방문 기록을 모두 지울까요?", isPresented: $confirmsClear) {
+            Button("모두 지우기", role: .destructive) { store.history.removeAll() }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("되돌릴 수 없습니다. 북마크와 로그인 상태는 그대로 둡니다.")
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        let rows = rows
+        if rows.isEmpty {
+            Text(!query.isEmpty ? "찾는 페이지가 없습니다." : section == .history ? "방문 기록이 없습니다." : "북마크가 없습니다. 주소창 옆의 별을 누르면 들어갑니다.")
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView { LazyVStack(spacing: 0) { ForEach(rows) { row($0) } } }
+        }
+    }
+
+    private func row(_ row: Row) -> some View {
+        HStack(spacing: 10) {
+            Button { browser.openFromLibrary(row.id) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title.isEmpty ? row.id.host() ?? "" : row.title).lineLimit(1)
+                    Text(row.id.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            }.buttonStyle(.plain)
+            if let date = row.date {
+                Text(date, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(.tertiary)
+            }
+            Button("지우기", systemImage: "xmark") { remove(row.id) }.labelStyle(.iconOnly).buttonStyle(.borderless)
+        }.padding(.horizontal, 6).padding(.vertical, 6)
+    }
+
+    private func remove(_ url: URL) {
+        switch section {
+        case .history: store.history.remove(url)
+        case .bookmarks: store.bookmarks.remove(url)
+        }
+    }
+}

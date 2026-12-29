@@ -13,6 +13,9 @@ final class BrowserWindow: NSObject {
     var showsFind = false
     var showsConnections = false
     var showsActivityHistory = false
+    /// 열려 있는 방문 기록이나 북마크 창.
+    var library: LibraryView.Section?
+    let suggestions = AddressSuggestions()
     @ObservationIgnored let connections: Connections
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
@@ -57,6 +60,19 @@ final class BrowserWindow: NSObject {
         tab.clearError()
         tab.webView.load(URLRequest(url: url))
         window.makeFirstResponder(tab.webView)
+    }
+
+    @objc func openHistory() { library = .history }
+    @objc func openBookmarks() { library = .bookmarks }
+    @objc func toggleBookmark() {
+        guard let tab = store.selected, tab.loadError == nil, let url = tab.url, url.recordable != nil else { return NSSound.beep() }
+        store.bookmarks.toggle(url, title: tab.title)
+    }
+
+    /// AI가 쓰는 탭은 건드리지 않고 새 탭에 연다.
+    func openFromLibrary(_ url: URL) {
+        library = nil
+        if store.selected?.rules.belongsToUser == true { go(url.absoluteString) } else { store.open(url, select: true) }
     }
 
     @objc func newTab() {

@@ -25,7 +25,9 @@ struct Toolbar: View {
                 TextField("검색 또는 주소 입력", text: $text)
                     .textFieldStyle(.plain)
                     .focused($focused)
-                    .onSubmit { browser.go(text) }
+                    .onSubmit { browser.go(browser.suggestions.choice?.url.absoluteString ?? text) }
+                    .onKeyPress(.downArrow) { browser.suggestions.move(1) ? .handled : .ignored }
+                    .onKeyPress(.upArrow) { browser.suggestions.move(-1) ? .handled : .ignored }
                     .onExitCommand {
                         text = tab?.shownURL?.absoluteString ?? ""
                         focused = false
@@ -42,6 +44,8 @@ struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
+            icon(isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)") { browser.toggleBookmark() }
+                .disabled(tab?.url?.recordable == nil)
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
@@ -55,6 +59,16 @@ struct Toolbar: View {
         .onChange(of: tab?.shownURL) { if !focused { text = tab?.shownURL?.absoluteString ?? "" } }
         .onChange(of: browser.addressFocus) { focused = true }
         .onChange(of: focused) { if !focused { text = tab?.shownURL?.absoluteString ?? "" } }
+        .onChange(of: text) { suggest() }
+        .onChange(of: focused) { suggest() }
+    }
+
+    private var isBookmarked: Bool { browser.store.bookmarks.contains(tab?.url) }
+
+    /// 사용자가 쓴 글에만 제안한다. 앱이 채운 주소에는 띄우지 않는다.
+    private func suggest() {
+        guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
+        browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
     }
 
     private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {

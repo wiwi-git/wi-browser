@@ -22,6 +22,8 @@ public struct AppPaths: Sendable {
     public var permissions: String { support + "/permissions.json" }
     public var activity: String { support + "/activity" }
     public var tabs: String { support + "/tabs.json" }
+    public var history: String { support + "/history.json" }
+    public var bookmarks: String { support + "/bookmarks.json" }
 
     /// 본인만 볼 수 있는 폴더로 만든다.
     public func prepare() throws {
