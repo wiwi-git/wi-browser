@@ -101,6 +101,12 @@ final class Extensions: NSObject {
         if isLoaded { await load(AdBlock.id) }
     }
 
+    /// 목록 하나를 쓰거나 쓰지 않는다. 처음 켜면 받는다.
+    func setList(_ list: FilterList, _ isEnabled: Bool) async {
+        adBlock.setEnabled(list, isEnabled)
+        await refreshFilters()
+    }
+
     /// 광고 차단이 켜져 있으면 낡은 목록을 새로 받는다. `force`는 사용자가 버튼을 눌렀을 때다.
     func refreshFilters(force: Bool = false) async {
         guard force || items.contains(where: { $0.isBuiltIn && $0.isEnabled }) else { return }

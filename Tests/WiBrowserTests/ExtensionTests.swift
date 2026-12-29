@@ -139,13 +139,17 @@ extension BrowserTests {
         ##.broken[x
         ||doc.example^$document
         /Case/x$match-case
+        ||short.example^$3p,xhr,important
+        ||pop.example^$popup,3p
+        short.example##+js(set, a, 1)
+        short.example##.x:upward(2)
         @@||hide.example^$generichide
         """
     }
 
     @Test func 목록의_문법을_규칙으로_바꾼다() throws {
         let list = FilterRules([sampleList])
-        #expect(list.hosts.values.flatMap { $0 }.sorted() == ["own.example"])
+        #expect(list.hosts.values.flatMap { $0 }.sorted() == ["own.example", "short.example"])
         #expect(list.selectors == [".generic-ad", #"a[href^="https://ads.example/"]"#, ".common", ".pair-a,.pair-b"])
         #expect(list.siteSelectors["127.0.0.1"] == [".site-ad", ".kept"] && list.siteSelectors["other.example"] == [".kept"])
         #expect(list.withoutCommon == ["hide.example"])
@@ -159,11 +163,14 @@ extension BrowserTests {
         #expect(banner["excludedInitiatorDomains"] as? [String] == ["b.a.example"])
         #expect(banner["isUrlFilterCaseSensitive"] as? Bool == false)
         #expect(conditions.contains { $0["urlFilter"] as? String == "/Case/x" && $0["isUrlFilterCaseSensitive"] as? Bool == true })
+        let short = try #require(conditions.first { $0["requestDomains"] as? [String] == ["short.example"] })
+        #expect(short["domainType"] as? String == "thirdParty" && short["resourceTypes"] as? [String] == ["xmlhttprequest"])
+        #expect(list.siteSelectors["short.example"] == nil)
         let own = try #require(conditions.first { $0["requestDomains"] as? [String] == ["own.example"] })
         #expect(own["domainType"] as? String == "firstParty" && own["resourceTypes"] as? [String] == ["script"])
         #expect(!conditions.contains { ($0["resourceTypes"] as? [String])?.contains("main_frame") == true })
         // 옮길 수 없는 줄은 버린다.
-        #expect(!conditions.contains { ["x.example", "ads.example", "doc.example"].contains(($0["requestDomains"] as? [String])?.first) })
+        #expect(!conditions.contains { ["x.example", "ads.example", "doc.example", "pop.example"].contains(($0["requestDomains"] as? [String])?.first) })
         #expect(Set(list.rules(from: 5).map { $0["id"] as! Int }).count == conditions.count)
     }
 
@@ -184,14 +191,14 @@ extension BrowserTests {
             return await value(mine, "[window.ad, window.good, ...[a, b, c, d, e].map(x => getComputedStyle(x).display)].join()")
         }
         #expect(try await state() == "1,1,block,block,block,block,block")
-        #expect(extensions.adBlock.lists.map(\.source.id) == ["easylist", "youslist"])
+        #expect(Set(extensions.adBlock.lists.map(\.source.id)).count == extensions.adBlock.lists.count)
+        for list in extensions.adBlock.lists { list.download = { _ in throw URLError(.notConnectedToInternet) } }
         extensions.adBlock.lists[0].minimum = 5
         extensions.adBlock.lists[0].download = { _ in Data(sample.utf8) }
         // 하나를 받지 못해도 다른 목록은 쓴다.
-        extensions.adBlock.lists[1].download = { _ in throw URLError(.notConnectedToInternet) }
         await extensions.refreshFilters()
         #expect(extensions.adBlock.lists[0].problem == nil && !extensions.adBlock.lists[0].isStale)
-        #expect(extensions.adBlock.lists[1].problem?.contains("YousList") == true && extensions.adBlock.lists[1].isStale)
+        #expect(extensions.adBlock.lists[1].problem?.contains("한국") == true && extensions.adBlock.lists[1].isStale)
         // WebKit은 새 규칙을 뒤에서 준비한다. 그 1초쯤 사이에 연 페이지에는 적용되지 않는다.
         try await Task.sleep(for: .seconds(2))
         #expect(try await state() == ",1,none,block,block,none,none")
@@ -201,6 +208,15 @@ extension BrowserTests {
         await extensions.refreshFilters(force: true)
         #expect(extensions.adBlock.lists[0].problem?.contains("광고 목록이 아닙니다") == true)
         #expect(extensions.adBlock.lists[0].text == sample)
+        #expect(try await state() == ",1,none,block,block,none,none")
+
+        // 목록을 끄면 그 규칙만 빠지고, 다시 켜도 이어진다.
+        await extensions.setList(extensions.adBlock.lists[0], false)
+        try await Task.sleep(for: .seconds(2))
+        #expect(try await state() == "1,1,block,block,block,block,block")
+        #expect(Extensions(paths: paths).adBlock.lists.filter { !$0.isEnabled }.map(\.source.id) == ["easylist"])
+        await extensions.setList(extensions.adBlock.lists[0], true)
+        try await Task.sleep(for: .seconds(2))
         #expect(try await state() == ",1,none,block,block,none,none")
         withExtendedLifetime(ads) {}
     }

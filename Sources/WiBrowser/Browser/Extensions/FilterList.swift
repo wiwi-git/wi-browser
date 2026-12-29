@@ -11,27 +11,46 @@ struct FilterSource: Sendable, Identifiable {
     let home: String
     let license: String
     let licensePage: String
-    /// 목록이 스스로 밝힌 유효 기간.
-    let days: Double
     /// 규칙이 이보다 적으면 목록이 아니라 안내 페이지 같은 것을 받은 것으로 본다.
     let minimum: Int
 
     static let all = [
+        easyList("easylist", "EasyList (공통, 영어)", "https://easylist.to/easylist/easylist.txt", minimum: 10_000),
         FilterSource(
-            id: "easylist", name: "EasyList", url: URL(string: "https://easylist.to/easylist/easylist.txt")!,
-            author: "The EasyList authors", home: "https://easylist.to/",
-            license: "GPL v3 이상 또는 CC BY-SA 3.0", licensePage: "https://easylist.to/pages/licence.html", days: 4, minimum: 10_000),
-        FilterSource(
-            id: "youslist", name: "YousList (한국 사이트)", url: URL(string: "https://raw.githubusercontent.com/yous/YousList/master/youslist.txt")!,
+            id: "youslist", name: "한국 (YousList)", url: URL(string: "https://raw.githubusercontent.com/yous/YousList/master/youslist.txt")!,
             author: "yous", home: "https://github.com/yous/YousList",
-            license: "CC BY 4.0", licensePage: "https://creativecommons.org/licenses/by/4.0/", days: 1, minimum: 1_000),
+            license: "CC BY 4.0", licensePage: "https://creativecommons.org/licenses/by/4.0/", minimum: 1_000),
+        FilterSource(
+            id: "japan", name: "일본 (AdGuard Japanese)", url: URL(string: "https://filters.adtidy.org/extension/ublock/filters/7.txt")!,
+            author: "AdGuard", home: "https://github.com/AdguardTeam/AdguardFilters",
+            license: "GPL v3", licensePage: "https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE", minimum: 1_000),
+        easyList("china", "중국 (EasyList China)", mirror + "easylistchina.txt"),
+        easyList("germany", "독일 (EasyList Germany)", "https://easylist.to/easylistgermany/easylistgermany.txt"),
+        easyList("france", "프랑스 (Liste FR)", mirror + "liste_fr.txt"),
+        easyList("spain", "스페인, 중남미 (EasyList Spanish)", mirror + "easylistspanish.txt"),
+        easyList("portugal", "브라질, 포르투갈 (EasyList Portuguese)", mirror + "easylistportuguese.txt"),
+        easyList("italy", "이탈리아 (EasyList Italy)", mirror + "easylistitaly.txt"),
+        easyList("russia", "러시아, 우크라이나 (RU AdList)", mirror + "ruadlist.txt"),
     ]
+    private static let mirror = "https://easylist-downloads.adblockplus.org/"
+
+    /// EasyList와 그 나라별 목록.
+    private static func easyList(_ id: String, _ name: String, _ url: String, minimum: Int = 1_000) -> FilterSource {
+        FilterSource(
+            id: id, name: name, url: URL(string: url)!, author: "The EasyList authors", home: "https://easylist.to/",
+            license: "GPL v3 이상 또는 CC BY-SA 3.0", licensePage: "https://easylist.to/pages/licence.html", minimum: minimum)
+    }
 }
 
 /// 내려받은 목록 하나. 받은 글을 그대로 보관하고, 낡으면 새로 받는다.
 @MainActor @Observable
 final class FilterList: Identifiable {
+    /// 바꿀 때마다 WebKit이 규칙을 준비하는 몇 초 동안 광고가 보일 수 있어, 목록이 권하는 하루보다 길게 두고 함께 받는다.
+    private static let lifetime: TimeInterval = 4 * 24 * 3600
+
     let source: FilterSource
+    /// 사용자가 이 목록을 쓰는지.
+    var isEnabled = true
     private(set) var date: Date?
     private(set) var problem: String?
     @ObservationIgnored private let path: String
@@ -48,7 +67,7 @@ final class FilterList: Identifiable {
     }
 
     var text: String? { try? String(contentsOfFile: path, encoding: .utf8) }
-    var isStale: Bool { date.map { Date.now.timeIntervalSince($0) > source.days * 24 * 3600 } ?? true }
+    var isStale: Bool { date.map { Date.now.timeIntervalSince($0) > Self.lifetime } ?? true }
 
     /// 새 목록을 받아 보관한다. 받지 못하면 쓰던 것을 그대로 둔다.
     func update() async {
@@ -66,7 +85,7 @@ final class FilterList: Identifiable {
 
     @concurrent
     private static func count(_ data: Data) async throws -> Int {
-        guard let text = String(data: data, encoding: .utf8), text.hasPrefix("[Adblock") else { return 0 }
+        guard let text = String(data: data, encoding: .utf8), text.prefix(20).contains("[Adblock") else { return 0 }
         return FilterRules([text]).count
     }
 

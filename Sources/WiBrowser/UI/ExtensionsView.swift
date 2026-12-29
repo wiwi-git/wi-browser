@@ -76,7 +76,7 @@ struct ExtensionsView: View {
     }
 
     private func row(_ item: Extensions.Item) -> some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Group {
                 if let icon = item.icon { Image(nsImage: icon).resizable() } else { Image(systemName: item.isBuiltIn ? "shield.lefthalf.filled" : "puzzlepiece.extension").resizable().scaledToFit() }
             }.frame(width: 26, height: 26)
@@ -104,11 +104,21 @@ struct ExtensionsView: View {
     private var filters: some View {
         let updater = extensions.adBlock
         return VStack(alignment: .leading, spacing: 2) {
-            ForEach(updater.lists) { list in
-                Text("\(list.source.name) · \(list.date.map { "\($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "아직 받지 않음")")
-                Text(.init("출처: [\(list.source.author)](\(list.source.home)) · [\(list.source.license)](\(list.source.licensePage))"))
-                if let problem = list.problem { Text(problem).foregroundStyle(.red) }
+            DisclosureGroup("광고 목록 \(updater.lists.count)개 중 \(updater.lists.count(where: \.isEnabled))개 사용") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(updater.lists) { list in
+                        Toggle(isOn: .init(get: { list.isEnabled }, set: { on in Task { await extensions.setList(list, on) } })) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(list.source.name).foregroundStyle(.primary)
+                                Text(list.date.map { "\($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "아직 받지 않음")
+                                Text(.init("출처: [\(list.source.author)](\(list.source.home)) · [\(list.source.license)](\(list.source.licensePage))"))
+                                if let problem = list.problem { Text(problem).foregroundStyle(.red) }
+                            }
+                        }.toggleStyle(.checkbox)
+                    }
+                }.padding(.top, 6)
             }
+            if updater.lists.contains(where: { $0.isEnabled && $0.problem != nil }) { Text("받지 못한 목록이 있습니다.").foregroundStyle(.red) }
             if let problem = updater.problem { Text(problem).foregroundStyle(.red) }
             HStack(spacing: 6) {
                 Text("앱에 맞는 규칙으로 바꿔 씁니다.")

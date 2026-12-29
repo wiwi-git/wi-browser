@@ -40,6 +40,11 @@ struct FilterRules: Sendable {
 
     // MARK: 숨기기
 
+    /// 광고 차단기들이 따로 만든 문법. 브라우저가 모른다.
+    private static let unsupported = [
+        ":has-text(", ":-abp-", ":contains(", ":upward(", ":remove(", ":style(", ":matches-", ":xpath(", ":nth-ancestor(", ":watch-attr(", ":min-text-length(", ":others(",
+    ]
+
     /// 가장 앞에 있는 표시. `a.com#@##id`는 `##`가 아니라 예외인 `#@#`다.
     private static func hidingMark(in line: Substring) -> Range<Substring.Index>? {
         var rest = line
@@ -73,7 +78,9 @@ struct FilterRules: Sendable {
     private mutating func hide(_ line: Substring, _ mark: Range<Substring.Index>) {
         let selector = String(line[mark.upperBound...]), sites = line[..<mark.lowerBound].split(separator: ",").map(String.init)
         // 숨기는 것 말고 다른 스타일을 쓸 수 있게 하는 글자와, 표준에 없는 문법은 받지 않는다.
-        guard !selector.contains(where: { "{}".contains($0) }), !selector.contains("/*"), Self.isBalanced(selector), !selector.contains(":has-text("), !selector.contains(":-abp-") else { return }
+        guard !selector.contains(where: { "{}".contains($0) }), !selector.contains("/*"), Self.isBalanced(selector),
+            !selector.hasPrefix("+js("), !selector.hasPrefix("^"), !Self.unsupported.contains(where: selector.contains)
+        else { return }
         switch line[mark] {
         case "##":
             count += 1
@@ -92,6 +99,7 @@ struct FilterRules: Sendable {
 
     private static let types = [
         "script": "script", "image": "image", "stylesheet": "stylesheet", "subdocument": "sub_frame", "xmlhttprequest": "xmlhttprequest",
+        "xhr": "xmlhttprequest", "css": "stylesheet", "frame": "sub_frame",
         "media": "media", "font": "font", "websocket": "websocket", "ping": "ping", "other": "other", "object": "other",
     ]
     static let allTypes = Set(types.values)
@@ -105,11 +113,12 @@ struct FilterRules: Sendable {
         if let mark = rule.lastIndex(of: "$"), !rule[mark...].contains("/") {
             for option in rule[rule.index(after: mark)...].split(separator: ",") {
                 switch option {
-                case "third-party": kind.domainType = "thirdParty"
-                case "~third-party": kind.domainType = "firstParty"
-                case "generichide", "elemhide": hidesGeneric = true
+                case "third-party", "3p": kind.domainType = "thirdParty"
+                case "~third-party", "1p", "~3p": kind.domainType = "firstParty"
+                case "generichide", "elemhide", "ghide", "ehide": hidesGeneric = true
                 // 바깥 페이지는 막지 않는다. 다른 종류도 적혀 있으면 그것만 쓴다.
-                case "document" where !kind.isException: hasDocument = true
+                case "document" where !kind.isException, "doc" where !kind.isException, "popup": hasDocument = true
+                case "all" where !kind.isException, "important": break
                 case "match-case": kind.matchesCase = true
                 case _ where option.hasPrefix("domain="):
                     for site in option.dropFirst(7).split(separator: "|").map(String.init) {
