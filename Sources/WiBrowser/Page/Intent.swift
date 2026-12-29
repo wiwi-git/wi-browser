@@ -14,6 +14,8 @@ struct Intent: Decodable, Equatable {
     var name = ""
     /// 이름이 없는 아이콘 버튼의 id와 class.
     var hint = ""
+    /// 놓으면 지워지는 자리로 보인다.
+    var trash = false
     var href = ""
     var submit = false
     var editable = false

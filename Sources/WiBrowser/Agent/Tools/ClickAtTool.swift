@@ -12,9 +12,10 @@ enum ClickAtTool: Tool {
         let point = CGPoint(x: x, y: y)
         try call.checkPoint(point, in: tab)
         let hit = try await PageReader.intent(at: point, in: tab.page)
-        call.note(hit.name.isEmpty ? "(\(Int(x)), \(Int(y)))" : "\"\(hit.name)\"")
+        // 역할이 없는 자리의 이름은 페이지의 글이라 기록에 남기지 않는다.
+        call.note(hit.role.isEmpty || hit.name.isEmpty ? "(\(Int(x)), \(Int(y)))" : "\"\(hit.name)\"")
         if hit.tag == "select" { throw ToolError("use_select", "드롭다운은 snapshot의 ref와 select로 고르세요.") }
         let permit = try await call.authorize(tab) { try await PageReader.intent(at: point, in: tab.page) }
-        return try await call.act(on: tab) { try await call.press(at: point, box: nil, with: permit) }
+        return try await call.act(on: tab) { try await call.press(at: point, with: permit) }
     }
 }

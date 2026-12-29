@@ -43,14 +43,24 @@ enum Risk: String {
     }
 
     /// 요소에 하려는 일.
-    enum Act { case click, key(String), hover, drop }
+    enum Act {
+        case click, key(String)
+        /// 마우스 올리기와 오른쪽 클릭. 그것만으로 실행되는 일은 없다고 본다.
+        case point
+        /// 끌 것과 놓을 곳, 두 요소에 하는 일이다.
+        case drag
+    }
 
-    static func of(_ intent: Intent, _ act: Act = .click) -> Risk? {
-        switch act {
-        case .click: click(intent)
-        case .key(let key): press(key.lowercased(), on: intent)
-        case .hover: nil
-        case .drop: drop(intent)
+    static func of(_ intent: Intent, _ act: Act = .click) -> Risk? { of([intent], act) }
+
+    static func of(_ targets: [Intent], _ act: Act) -> Risk? {
+        guard let first = targets.first, let last = targets.last else { return nil }
+        return switch act {
+        case .click: click(first)
+        case .key(let key): press(key.lowercased(), on: first)
+        case .point: nil
+        // 끌려면 먼저 눌러야 하고, 같은 버튼 안에서 놓으면 클릭이 된다.
+        case .drag: drop(last) ?? click(first)
         }
     }
 
@@ -87,7 +97,7 @@ enum Risk: String {
 
     /// 놓는 곳에는 내용이 함께 들어 있으므로 이름 전체가 동작일 때만 고른다.
     private static func drop(_ intent: Intent) -> Risk? {
-        of(text: intent.name, whole: true) ?? (has("휴지통|쓰레기통|\\b(trash|recycle bin)\\b", intent.name) ? .delete : nil)
+        intent.trash ? .delete : of(text: intent.name, whole: true)
     }
 
     private static func submitting(_ form: Intent.Form) -> Risk? {

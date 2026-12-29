@@ -24,22 +24,25 @@ enum InputDriver {
 
     static func rightClick(at css: CGPoint, with permit: some InputPermit) async throws {
         let webView = permit.webView
-        guard let page = webView as? PageView else { throw ToolError("input_failed", "이 탭에서는 오른쪽 클릭을 할 수 없습니다.") }
-        page.blockMenus()
+        guard webView is PageView else { throw ToolError("input_failed", "이 탭에서는 오른쪽 클릭을 할 수 없습니다.") }
         try hover(at: css, with: permit)
         try send(.rightMouseDown, at: css, to: webView, count: 1)
         try? await Task.sleep(for: .milliseconds(30))
         try send(.rightMouseUp, at: css, to: webView, count: 1)
     }
 
-    /// 눌러서 옮긴 뒤 놓는다. 도중에 멈추면 처음 자리로 돌아가 놓는다.
+    /// 눌러서 옮긴 뒤 놓는다. 도중에 멈추면 처음 자리로 되돌리고, 단추는 페이지 밖에서 뗀다.
+    /// 처음 자리에서 떼면 그 요소를 클릭한 것이 된다.
     static func drag(from start: CGPoint, to end: CGPoint, with permit: some InputPermit) async throws {
         let webView = permit.webView
-        guard let page = webView as? PageView else { throw ToolError("input_failed", "이 탭에서는 끌 수 없습니다.") }
+        guard let page = webView as? PageView, PageView.canCaptureDrags else {
+            throw ToolError("input_failed", "이 탭에서는 끌 수 없습니다. 클릭이나 키보드로 할 수 있는지 보세요.")
+        }
         let path = (1...12).map { step in
             let t = CGFloat(step) / 12
             return CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
         }
+        let outside = CGPoint(x: -10, y: -10)
         try await page.capturingDrag {
             try hover(at: start, with: permit)
             try send(.leftMouseDown, at: start, to: webView, count: 1)
@@ -55,10 +58,10 @@ enum InputDriver {
             let views = path.map { local($0, in: webView) }
             if await page.dropCaptured(along: Task.isCancelled ? [local(start, in: webView)] : views) {
                 // 떼지 않으면 페이지는 단추가 눌린 줄 알고 다음 누르기를 놓친다.
-                return try send(.leftMouseUp, at: end, to: webView, count: 1)
+                return try send(.leftMouseUp, at: Task.isCancelled ? outside : end, to: webView, count: 1)
             }
             if Task.isCancelled { try send(.leftMouseDragged, at: start, to: webView, count: 1) }
-            try send(.leftMouseUp, at: Task.isCancelled ? start : end, to: webView, count: 1)
+            try send(.leftMouseUp, at: Task.isCancelled ? outside : end, to: webView, count: 1)
         }
     }
 
@@ -93,7 +96,7 @@ enum InputDriver {
         case .leftMouseDown: webView.mouseDown(with: event)
         case .leftMouseUp: webView.mouseUp(with: event)
         case .leftMouseDragged: webView.mouseDragged(with: event)
-        case .rightMouseDown: webView.rightMouseDown(with: event)
+        case .rightMouseDown: (webView as? PageView)?.pressRightForAI(event)
         case .rightMouseUp: webView.rightMouseUp(with: event)
         default: webView.mouseMoved(with: event)
         }

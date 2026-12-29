@@ -222,7 +222,19 @@ enum PageScript {
     const s = squash(attr(hit, 'aria-label')) || visibleText(hit);
     return s.length > 60 ? '' : s;
   };
-  const intentOf = hit => {
+  // 놓으면 지워지는 자리인지. 휴지통은 그림뿐일 때가 많아 바깥 상자의 id와 class까지 본다.
+  const isTrash = hit => {
+    let near = hit ? ownLabel(hit) : '';
+    for (let n = hit, i = 0; n && n !== document.body && i < 4; n = parentOf(n)) {
+      if (n.nodeType !== 1) continue;
+      i++;
+      near += ' ' + ['id', 'class', 'aria-label', 'title', 'data-testid', 'data-action'].map(a => attr(n, a)).join(' ');
+    }
+    near = near.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ');
+    return /휴지통|쓰레기통|삭제|🗑|\b(trash|trashcan|recycle|delete|remove|discard)\b/iu.test(near);
+  };
+  const intentOf = hit => ({ ...targetOf(hit), trash: isTrash(hit) });
+  const targetOf = hit => {
     let el = null;
     for (let n = hit; n && n !== document.body && !el; n = parentOf(n)) {
       if (n.nodeType !== 1) continue;

@@ -52,7 +52,7 @@ struct ToolCall {
         }
     }
 
-    /// 활동 패널에 지금 하는 일을 덧붙인다. 입력한 글 자체는 넘기지 않는다.
+    /// 활동 패널에 지금 하는 일을 덧붙인다. 디스크에도 30일 남으므로 입력한 글과 페이지의 내용은 넘기지 않는다.
     func note(_ detail: String) { session.note(detail) }
 
     // MARK: 권한
@@ -60,7 +60,7 @@ struct ToolCall {
     func checkRead(_ tab: Tab) throws { try gate.checkRead(tab.page.host) }
 
     func authorize(_ tab: Tab, _ act: Risk.Act = .click, _ read: () async throws -> Intent) async throws -> Authorization {
-        try await gate.authorize(session, tab, act, read)
+        try await gate.authorize(session, tab, act) { [try await read()] }
     }
 
     // MARK: 이동
@@ -103,28 +103,44 @@ struct ToolCall {
     }
 
     func press(_ ref: ElementRef, count: Int = 1, with permit: Authorization) async throws {
-        try await InputDriver.click(at: try await aim(ref, with: permit), count: count, with: permit)
+        let (points, permit) = try await aim(with: permit) { try await spot(ref, in: permit.tab) }
+        try await InputDriver.click(at: points[0], count: count, with: permit)
+    }
+
+    func press(at point: CGPoint, with permit: Authorization) async throws {
+        let (points, permit) = try await aim(with: permit) { ([point], nil) }
+        try await InputDriver.click(at: points[0], with: permit)
     }
 
     /// 사이트가 만든 메뉴를 연다. 맥의 메뉴는 뜨지 않는다.
     func rightPress(_ ref: ElementRef, with permit: Authorization) async throws {
-        try await InputDriver.rightClick(at: try await aim(ref, with: permit), with: permit)
+        let (points, permit) = try await aim(with: permit) { try await spot(ref, in: permit.tab) }
+        try await InputDriver.rightClick(at: points[0], with: permit)
     }
 
-    /// 마우스를 요소 위로 옮기고 누를 자리를 돌려준다.
-    /// 마우스가 떠난 메뉴가 접히면 요소가 밀리므로, 옮긴 뒤에 자리를 다시 찾는다.
-    private func aim(_ ref: ElementRef, with permit: Authorization) async throws -> CGPoint {
-        let (point, spot) = try await PageReader.locate(ref, in: permit.tab.page)
-        await pointCursor(in: permit.tab, at: point, box: spot.box?.rect)
-        try Task.checkCancellation()
-        try await InputDriver.settle(at: point, with: permit)
-        return try await PageReader.locate(ref, in: permit.tab.page).point
+    func spot(_ ref: ElementRef, in tab: Tab) async throws -> (points: [CGPoint], box: CGRect?) {
+        let (point, spot) = try await PageReader.locate(ref, in: tab.page)
+        return ([point], spot.box?.rect)
     }
 
-    func press(at point: CGPoint, box: CGRect?, count: Int = 1, with permit: Authorization) async throws {
-        await pointCursor(in: permit.tab, at: point, box: box)
+    /// 마우스를 첫 자리로 옮기고, 조작할 자리와 그 자리에 맞는 허가를 돌려준다.
+    /// 마우스를 올리면 메뉴가 접혀 요소가 밀리거나 없던 버튼이 나타난다. 그래서 자리와 요소를 다시 보고,
+    /// 허가받은 것과 다르게 위험해졌으면 권한 검사부터 다시 한다.
+    func aim(
+        with permit: Authorization, at find: () async throws -> (points: [CGPoint], box: CGRect?)
+    ) async throws -> (points: [CGPoint], permit: Authorization) {
+        let tab = permit.tab, first = try await find()
+        await pointCursor(in: tab, at: first.points[0], box: first.box)
         try Task.checkCancellation()
-        try await InputDriver.click(at: point, count: count, with: permit)
+        try await InputDriver.settle(at: first.points[0], with: permit)
+        var points: [CGPoint] = []
+        func read() async throws -> [Intent] {
+            points = try await find().points
+            return try await PageReader.intents(at: points, in: tab.page)
+        }
+        if permit.covers(try await read()) { return (points, permit) }
+        let renewed = try await gate.authorize(session, tab, permit.act, read)
+        return (points, renewed)
     }
 
     /// 지금 선택된 곳에 키를 보낸다. 무엇이 키를 받는지 보고 권한을 검사한다.

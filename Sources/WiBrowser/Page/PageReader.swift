@@ -222,6 +222,12 @@ enum PageReader {
         }
     }
 
+    static func intents(at points: [CGPoint], in page: Page) async throws -> [Intent] {
+        var found: [Intent] = []
+        for point in points { found.append(try await intent(at: point, in: page)) }
+        return found
+    }
+
     /// 요소를 누르면 반응할 것. 안쪽에 다른 버튼이 있으면 그 버튼이다.
     static func intent(of ref: ElementRef, in page: Page) async throws -> Intent {
         try await intent(at: try await locate(ref, in: page).point, in: page)

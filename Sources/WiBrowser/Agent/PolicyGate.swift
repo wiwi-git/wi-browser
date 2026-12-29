@@ -6,7 +6,19 @@ import WiProtocol
 struct Authorization: InputPermit {
     let tab: Tab
     var webView: WKWebView { tab.webView }
-    fileprivate init(_ tab: Tab) { self.tab = tab }
+    let act: Risk.Act
+    private let targets: [Intent]
+    fileprivate init(_ tab: Tab, _ act: Risk.Act, _ targets: [Intent]) {
+        self.tab = tab
+        self.act = act
+        self.targets = targets
+    }
+
+    /// 허가를 받은 뒤 요소가 바뀌었어도 그대로 해도 되는지. 위험하지 않은 변화만 넘어간다.
+    @MainActor
+    func covers(_ now: [Intent]) -> Bool {
+        now == targets || now.map(\.host) == targets.map(\.host) && Risk.of(now, act) == nil
+    }
 }
 
 /// 모든 도구 호출이 지나는 권한 검사. AI나 브리지가 보낸 값으로는 허용되지 않는다.
@@ -39,38 +51,37 @@ final class PolicyGate {
 
     /// 무엇을 누르는지 앱이 직접 확인하고 권한을 검사한다. 사용자를 기다리는 동안 내용이 바뀌면 거절한다.
     func authorize(
-        _ session: Session, _ tab: Tab, _ act: Risk.Act, _ read: () async throws -> Intent
+        _ session: Session, _ tab: Tab, _ act: Risk.Act, _ read: () async throws -> [Intent]
     ) async throws -> Authorization {
         while true {
-            let intent = try await read()
-            let risk = Risk.of(intent, act)
+            let targets = try await read()
+            let risk = Risk.of(targets, act)
             let top = tab.page.host
             var hosts = [top]
-            if let inner = intent.host, !inner.isEmpty, inner != top { hosts.append(inner) }
-            guard try await checkAct(session, hosts: hosts, intent: intent, risk: risk) else { return Authorization(tab) }
+            for inner in targets.compactMap(\.host) where !inner.isEmpty && !hosts.contains(inner) { hosts.append(inner) }
+            guard try await checkAct(session, hosts: hosts, detail: Self.describe(targets, act), risk: risk) else {
+                return Authorization(tab, act, targets)
+            }
             // 사이트만 허용받았으면, 기다리는 동안 버튼이 바뀌었을 수 있으니 처음부터 다시 본다.
             if risk == nil { continue }
-            guard tab.page.host == top, try await read() == intent else {
-                throw ToolError("stale_ref", "승인을 기다리는 동안 페이지가 바뀌어 실행하지 않았습니다. snapshot을 다시 호출하세요.")
+            guard tab.page.host == top, try await read() == targets else {
+                throw Self.changed
             }
             tab.ai?.lastApproval = .now
-            return Authorization(tab)
+            return Authorization(tab, act, targets)
         }
     }
 
     /// 조작을 허용한다. 사용자에게 물었으면 true.
     /// `hosts`는 페이지의 도메인과, 요소가 다른 도메인의 프레임에 있으면 그 도메인.
-    private func checkAct(_ session: Session, hosts: [String], intent: Intent, risk: Risk?) async throws -> Bool {
+    private func checkAct(_ session: Session, hosts: [String], detail: String, risk: Risk?) async throws -> Bool {
         let hosts = hosts.map(SitePermissions.normalize)
         for host in hosts { try checkRead(host) }
         let missing = hosts.filter { permissions.level($0) != .act && !session.grantedSites.contains($0) }
         if missing.contains(where: session.refusedSites.contains) { throw Self.refused }
         let place = hosts.map { $0.isEmpty ? "주소 없는 페이지" : $0 }.joined(separator: " 안의 ")
         if let risk {
-            let name = Self.oneLine(intent.editable ? intent.form?.label ?? intent.name : intent.name, 60)
-            let fields = intent.fields.map { Self.oneLine($0, 120) }.joined(separator: "\n")
-            let answer = try await ask(
-                session, "\(session.label): \(place)에서 \(risk.rawValue)", "누를 곳: “\(name)”" + (fields.isEmpty ? "" : "\n" + fields))
+            let answer = try await ask(session, "\(session.label): \(place)에서 \(risk.rawValue)", detail)
             if answer == .deny {
                 throw ToolError("denied", "사용자가 이 동작(\(risk.rawValue))을 허용하지 않았습니다. 다른 방법으로 시도하지 말고 사용자에게 알리세요.")
             }
@@ -89,6 +100,17 @@ final class PolicyGate {
         return true
     }
 
+    /// 승인창에 보여 줄 대상과, 함께 보내질 내용.
+    private static func describe(_ targets: [Intent], _ act: Risk.Act) -> String {
+        func name(_ intent: Intent) -> String {
+            let name = oneLine(intent.editable ? intent.form?.label ?? intent.name : intent.name, 60)
+            return name.isEmpty ? "(이름 없음)" : "“\(name)”"
+        }
+        guard let first = targets.first, let last = targets.last else { return "" }
+        if case .drag = act { return "끌 것: \(name(first))\n놓을 곳: \(name(last))" }
+        return (["누를 곳: \(name(first))"] + first.fields.map { oneLine($0, 120) }).joined(separator: "\n")
+    }
+
     /// 주소를 여는 것만으로 실행되는 동작을 묻는다.
     func checkNavigate(_ session: Session, _ url: URL) async throws {
         try checkRead(url.host() ?? "")
@@ -99,13 +121,15 @@ final class PolicyGate {
     }
 
     func authorizeUpload(
-        _ session: Session, _ tab: Tab, host: String, file: (url: URL, size: Int)
+        _ session: Session, _ tab: Tab, host: String, file: (url: URL, size: Int), _ read: () async throws -> Intent
     ) async throws -> Authorization {
         try checkRead(host)
+        let target = try await read()
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
-        let answer = try await ask(session, "\(session.label)이(가) \(host)에 파일을 올리려고 합니다", "\(file.url.path) (\(size))")
+        let answer = try await ask(session, "\(session.label)이(가) \(host)에 파일을 올리려고 합니다", "\(file.url.path) (\(size))\n" + Self.describe([target], .click))
         if answer == .deny { throw ToolError("denied", "사용자가 파일 업로드를 허용하지 않았습니다. 다른 방법으로 시도하지 마세요.") }
-        return Authorization(tab)
+        guard try await read() == target else { throw Self.changed }
+        return Authorization(tab, .click, [target])
     }
 
     private func ask(
@@ -121,6 +145,7 @@ final class PolicyGate {
         return answer
     }
 
+    private static let changed = ToolError("stale_ref", "승인을 기다리는 동안 페이지가 바뀌어 실행하지 않았습니다. snapshot을 다시 호출하세요.")
     private static let blocked = ToolError("denied", "사용자가 차단한 사이트입니다. 다른 방법으로 시도하지 마세요.")
     private static let refused = ToolError("denied", "사용자가 이 사이트의 조작을 허용하지 않았습니다. 읽기만 하거나 사용자에게 알리세요.")
 
