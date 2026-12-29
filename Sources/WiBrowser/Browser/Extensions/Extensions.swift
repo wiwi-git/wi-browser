@@ -38,6 +38,8 @@ final class Extensions: NSObject {
     @ObservationIgnored var showPopup: (NSPopover) -> Void = { _ in }
     @ObservationIgnored weak var store: TabStore? { didSet { windows.values.forEach { $0.store = store } } }
 
+    let filters: FilterList
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: PrivateFile<[Saved]>
     @ObservationIgnored private var controllers: [Profile: WKWebExtensionController] = [:]
@@ -47,6 +49,7 @@ final class Extensions: NSObject {
 
     init(paths: AppPaths) {
         self.paths = paths
+        filters = FilterList(paths: paths)
         file = PrivateFile(path: paths.extensions + ".json", paths: paths)
         super.init()
         for profile in [Profile.personal, .ai] {
@@ -68,13 +71,50 @@ final class Extensions: NSObject {
     func start() async {
         var saved = file.read() ?? []
         if !saved.contains(where: { $0.id == AdBlock.id }) { saved.insert(Saved(id: AdBlock.id, isEnabled: true), at: 0) }
-        do { try AdBlock.write(to: folder(AdBlock.id)) } catch { NSLog("광고 차단 확장을 쓰지 못했습니다: \(error)") }
+        // 목록을 바꾸는 데 시간이 걸리므로, 앱도 목록도 그대로면 지난번에 만든 것을 쓴다.
+        if (try? String(contentsOf: stampFile, encoding: .utf8)) != stamp { await rebuildAdBlock() }
         items = saved.map { Item(id: $0.id, name: "확장 프로그램", isEnabled: $0.isEnabled) }
         for (profile, window) in windows {
             controllers[profile]?.didOpenWindow(window)
             controllers[profile]?.didFocusWindow(window)
         }
         for id in items.map(\.id) { await load(id) }
+        guard !paths.isTest else { return }
+        refreshing = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshFilters()
+                try? await Task.sleep(for: .seconds(6 * 3600))
+            }
+        }
+    }
+
+    // MARK: 광고 목록
+
+    private var stampFile: URL { folder(AdBlock.id).appending(path: "stamp") }
+    private var stamp: String {
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", made = Bundle.main.executableURL.flatMap {
+            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970
+        }
+        return "\(build) \(made ?? 0) \(filters.date?.timeIntervalSince1970 ?? 0)"
+    }
+
+    private func rebuildAdBlock() async {
+        do {
+            let files = try await AdBlock.files(try? String(contentsOfFile: filters.path, encoding: .utf8))
+            let isLoaded = contexts[AdBlock.id] != nil
+            unload(AdBlock.id)
+            try AdBlock.write(files, to: folder(AdBlock.id))
+            try stamp.write(to: stampFile, atomically: true, encoding: .utf8)
+            if isLoaded { await load(AdBlock.id) }
+        } catch {
+            NSLog("광고 차단 확장을 쓰지 못했습니다: \(error)")
+        }
+    }
+
+    /// 광고 차단이 켜져 있고 목록이 낡았으면 새로 받는다. `force`는 사용자가 버튼을 눌렀을 때다.
+    func refreshFilters(force: Bool = false) async {
+        guard force || filters.isStale && items.contains(where: { $0.id == AdBlock.id && $0.isEnabled }) else { return }
+        if await filters.update() { await rebuildAdBlock() }
     }
 
     private func save() { file.write(items.map { Saved(id: $0.id, isEnabled: $0.isEnabled) }) }
@@ -126,6 +166,7 @@ final class Extensions: NSObject {
         update(id) { $0.isEnabled = isEnabled }
         save()
         if isEnabled { await load(id) } else { unload(id) }
+        if id == AdBlock.id, isEnabled, !paths.isTest { Task { await refreshFilters() } }
     }
 
     // MARK: 추가와 삭제

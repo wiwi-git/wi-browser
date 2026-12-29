@@ -87,6 +87,7 @@ struct ExtensionsView: View {
                 } else {
                     Text(item.summary + (item.isBuiltIn ? " AI 탭에서도 돕니다." : "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
+                if item.isBuiltIn { filters }
             }
             Spacer()
             if item.hasOptions, item.isEnabled { Button("설정") { browser.openExtensionOptions(item.id) } }
@@ -97,6 +98,25 @@ struct ExtensionsView: View {
                 .toggleStyle(.switch).labelsHidden()
         }
         .padding(.vertical, 10)
+    }
+
+    /// EasyList의 라이선스에 따라 출처를 밝힌다.
+    private var filters: some View {
+        let list = extensions.filters
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(list.date.map { "EasyList · \($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "EasyList를 아직 받지 않아 기본 목록만 씁니다")
+                Button(list.isUpdating ? "받는 중…" : "지금 받기") { Task { await extensions.refreshFilters(force: true) } }
+                    .buttonStyle(.link).disabled(list.isUpdating)
+            }
+            Text("출처: [The EasyList authors](https://easylist.to/) · [라이선스](https://easylist.to/pages/licence.html) (GPL v3 이상 또는 CC BY-SA 3.0)")
+                .environment(\.openURL, OpenURLAction { url in
+                    browser.showsExtensions = false
+                    browser.store.open(url, select: true)
+                    return .handled
+                })
+            if let problem = list.problem { Text(problem).foregroundStyle(.red) }
+        }.font(.caption).foregroundStyle(.secondary)
     }
 
     private func confirm(_ item: Extensions.Candidate) -> some View {

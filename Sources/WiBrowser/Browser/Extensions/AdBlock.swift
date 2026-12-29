@@ -1,8 +1,8 @@
 import Foundation
 
-/// 앱에 들어 있는 첫 확장. 다른 확장과 똑같은 표준 확장이고, 켤 때마다 앱의 것으로 새로 쓴다.
+/// 앱에 들어 있는 첫 확장. 다른 확장과 똑같은 표준 확장이고, 파일은 앱이 만든다.
 ///
-/// EasyList 같은 목록은 GPL이라 옮겨 오지 않고, 널리 알려진 광고 서버의 주소만 직접 적었다.
+/// 널리 알려진 광고 서버와 한국 사이트의 광고는 여기에 직접 적고, 나머지는 내려받은 EasyList로 채운다.
 enum AdBlock {
     static let id = "adblock"
 
@@ -34,32 +34,43 @@ enum AdBlock {
         "iframe[src*=\"ads-partners.coupang.com\"]",
     ]
 
-    static func write(to folder: URL) throws {
-        let files = FileManager.default
-        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for (name, data) in try contents() { try data.write(to: folder.appending(path: name), options: .atomic) }
-    }
-
-    private static func contents() throws -> [String: Data] {
-        [
-            "manifest.json": try json(manifest), "rules.json": try json(rules),
-            "hide.css": Data("html:not([data-wi-ads]) :is(\(selectors.joined(separator: ", "))) { display: none !important; }\n".utf8),
-            "content.js": Data(content.utf8), "popup.html": Data(popup.utf8), "popup.js": Data(popupScript.utf8),
+    /// 확장의 파일들. `list`는 내려받은 EasyList의 글이고, 없으면 직접 적은 것만 쓴다.
+    @concurrent
+    static func files(_ list: String?) async throws -> [String: Data] {
+        let easy = list.map(EasyList.init)
+        let rules = rules + (easy?.rules(from: rules.count + 1) ?? [])
+        // 하나가 잘못돼도 나머지는 살도록 따로 적는다.
+        let css = (selectors + (easy?.selectors ?? [])).map { "html:not([data-wi-ads]) \($0) { display: none !important; }\n" }.joined()
+        return [
+            "manifest.json": try json(manifest(unhidden: easy?.unhidden.sorted() ?? [])), "rules.json": try json(rules),
+            "hide.css": Data(css.utf8), "sites.json": try json(easy?.siteSelectors ?? [:]),
+            "content.js": Data(content.utf8), "background.js": Data(background.utf8),
+            "popup.html": Data(popup.utf8), "popup.js": Data(popupScript.utf8),
         ]
     }
-    private static func json(_ value: Any) throws -> Data {
-        try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+
+    static func write(_ files: [String: Data], to folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        for (name, data) in files { try data.write(to: folder.appending(path: name), options: .atomic) }
     }
 
-    private static var manifest: [String: Any] {
-        [
+    private static func json(_ value: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
+    }
+
+    private static func manifest(unhidden: [String]) -> [String: Any] {
+        // 모두 숨기면 망가지는 사이트에서는 요청만 막는다.
+        var hide: [String: Any] = ["matches": ["<all_urls>"], "css": ["hide.css"], "run_at": "document_start", "all_frames": true]
+        if !unhidden.isEmpty { hide["exclude_matches"] = unhidden.map { "*://*.\($0)/*" } }
+        return [
             "manifest_version": 3, "name": "광고 차단", "version": "1.0",
             "description": "알려진 광고와 추적 서버를 막고, 빈 광고 칸을 숨깁니다.",
-            "permissions": ["declarativeNetRequest", "storage", "tabs"], "host_permissions": ["<all_urls>"],
+            "permissions": ["declarativeNetRequest", "storage", "tabs", "scripting"], "host_permissions": ["<all_urls>"],
             "declarative_net_request": ["rule_resources": [["id": "ads", "enabled": true, "path": "rules.json"]]],
             "content_scripts": [
-                ["matches": ["<all_urls>"], "css": ["hide.css"], "js": ["content.js"], "run_at": "document_start", "all_frames": true]
+                hide, ["matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start", "all_frames": true],
             ],
+            "background": ["service_worker": "background.js"],
             "action": ["default_title": "광고 차단", "default_popup": "popup.html"],
         ]
     }
@@ -85,8 +96,24 @@ enum AdBlock {
           try { host = new URL(top).hostname; } catch {}
           chrome.storage.local.get({ off: [] }).then(({ off }) => {
             if (off.some(h => host === h || host.endsWith('.' + h))) document.documentElement.setAttribute('data-wi-ads', '');
+            else chrome.runtime.sendMessage({ hide: location.hostname });
           });
         })();
+        """
+
+    /// 사이트마다 다른 광고 칸은 그 사이트를 열 때만 숨긴다. 모두 넣으면 모든 페이지가 느려진다.
+    private static let background = """
+        const sites = fetch(chrome.runtime.getURL('sites.json')).then(r => r.json());
+        chrome.runtime.onMessage.addListener((message, sender) => {
+          if (!message.hide || !sender.tab) return;
+          sites.then(all => {
+            const parts = message.hide.split('.');
+            const found = parts.flatMap((_, i) => all[parts.slice(i).join('.')] || []);
+            if (!found.length) return;
+            const css = found.map(s => `html:not([data-wi-ads]) ${s} { display: none !important; }`).join('\\n');
+            chrome.scripting.insertCSS({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, css, origin: 'USER' });
+          });
+        });
         """
 
     private static let popup = """

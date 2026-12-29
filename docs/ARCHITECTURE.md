@@ -28,7 +28,7 @@ WiBrowser.app
 | AI 도구 | `WiProtocol/ToolCatalog`에 규격, `Agent/Tools/`에 파일, `ToolRegistry`에 한 줄. [MCP_TOOLS.md](MCP_TOOLS.md)도 고친다 |
 | 웹페이지가 요청하는 새로운 일 | `TabRules`에 항목 하나. 사용자 탭과 AI 탭이 각각 답한다 |
 | 방문 기록, 북마크 | `Browser`에 저장, `UI`에 화면 |
-| 확장 프로그램 | 실행은 WebKit이 맡고 관리는 `Browser/Extensions`. 광고 차단의 주소 목록은 그 안의 `AdBlock`. [ADR 0005](adr/0005-web-extensions.md) |
+| 확장 프로그램 | 실행은 WebKit이 맡고 관리는 `Browser/Extensions`. 광고 차단은 그 안의 `AdBlock`(직접 적은 목록), `FilterList`(EasyList 내려받기), `EasyList`(규칙으로 바꾸기). [ADR 0005](adr/0005-web-extensions.md) |
 | 다른 AI 앱 연결 | `Integrations` |
 
 ## 모듈 (Swift Package)
