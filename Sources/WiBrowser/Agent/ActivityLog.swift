@@ -12,11 +12,7 @@ struct ActivityRecord: Codable, Equatable, Sendable {
     let error: String?
     let host: String
 
-    /// 띄어 쓴 낱말이 모두 들어 있으면 맞는 기록이다.
-    func matches(_ query: String) -> Bool {
-        let text = [ai, tool, detail, host, error ?? ""].joined(separator: "\n")
-        return query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedCaseInsensitiveContains($0) }
-    }
+    func matches(_ query: String) -> Bool { query.matches(anyOf: [ai, tool, detail, host, error ?? ""]) }
 }
 
 /// AI의 작업 기록을 하루에 한 파일씩 보관한다. 파일은 전용 큐에서만 다뤄 화면을 멈추지 않는다.

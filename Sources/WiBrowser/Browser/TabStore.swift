@@ -18,7 +18,7 @@ final class TabStore {
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration]
     @ObservationIgnored private var saving: Task<Void, Never>?
-    @ObservationIgnored private let archive: TabArchive
+    @ObservationIgnored private let archive: PrivateFile<SavedTabs>
     @ObservationIgnored private lazy var events = TabEvents(store: self)
     @ObservationIgnored private lazy var userRules = UserTabRules(store: self)
 
@@ -27,7 +27,7 @@ final class TabStore {
         downloads = Downloads(folder: paths.downloads)
         history = History(paths: paths)
         bookmarks = Bookmarks(paths: paths)
-        archive = TabArchive(paths: paths)
+        archive = PrivateFile(path: paths.tabs, paths: paths)
         let ai = Profile.ai.configuration(paths)
         configurations = [.personal: Profile.personal.configuration(paths), .ai: ai]
         // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭의 페이지에는 아무것도 넣지 않는다.

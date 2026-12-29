@@ -197,3 +197,18 @@ extension BrowserTests {
         await eventually("누른 것을 연다") { tab.title == "첫 글" && !tab.isLoading }
     }
 }
+
+@MainActor
+@Test func 깨진_권한_파일은_덮어쓰지_않고_보관한다() throws {
+    let folder = NSTemporaryDirectory() + "wi-" + UUID().uuidString
+    let paths = AppPaths(testDirectory: folder)
+    defer { try? FileManager.default.removeItem(atPath: folder) }
+    try paths.prepare()
+    try "{\"sites\": 깨짐".write(toFile: paths.permissions, atomically: true, encoding: .utf8)
+    SitePermissions(paths: paths).set("example.com", .block)
+    #expect(SitePermissions(paths: paths).level("a.example.com") == .block)
+    let names = try FileManager.default.contentsOfDirectory(atPath: folder)
+    #expect(names.contains { $0.hasPrefix("permissions.json.broken-") })
+    let mode = try FileManager.default.attributesOfItem(atPath: paths.permissions)[.posixPermissions] as? Int
+    #expect(mode == 0o600)
+}

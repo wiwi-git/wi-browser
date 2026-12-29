@@ -53,10 +53,13 @@ closed shadow DOM은 월드 설정으로 읽는다([ADR 0003](adr/0003-closed-sh
 ## 조작: 입력
 1. ref의 요소를 화면 안으로 스크롤하고 프레임 위치를 더해 좌표를 구한다.
 2. 그 좌표의 최상위 요소가 대상인지 확인한다. 가려졌으면 `covered`와 가린 요소를 돌려준다.
-3. AI 커서를 옮긴 뒤 `NSEvent`를 만들어 웹뷰에 직접 전달한다.
-4. 한글은 `NSTextInputClient.insertText`로 넣는다. 키 이벤트로 자모를 치지 않는다. Google 문서처럼 조합 이벤트를 기다리는 편집기에서는 아직 확인하지 않았다.
+3. AI 커서와 마우스를 옮기고, 자리와 요소를 다시 확인한다(`ToolCall.aim`). 허가받은 것과 달라져 위험하면 권한 검사부터 다시 한다.
+4. `NSEvent`를 만들어 웹뷰에 직접 전달한다.
+5. 한글은 `NSTextInputClient.insertText`로 넣는다. 키 이벤트로 자모를 치지 않는다. Google 문서처럼 조합 이벤트를 기다리는 편집기에서는 아직 확인하지 않았다.
 
 페이지가 쓰지 않은 키는 WebKit이 앱으로 돌려보낸다. 주소창 등에 들어가지 않도록 보낸 시각으로 알아보고 버린다.
+
+페이지가 `draggable` 요소로 끌기를 시작하면 WebKit은 맥의 끌기로 넘긴다. AI 탭의 웹뷰(`PageView`)는 AppKit의 옛 함수 `dragImage:at:…`를 재정의해 이를 받아 두고, 놓는 일을 웹뷰에 직접 알린다. 이 함수가 없어지면 끌기는 `input_failed`로 거절한다. AI의 오른쪽 클릭이 띄우는 맥의 메뉴는 비운다. 뜨면 앱이 멈추기 때문이다.
 
 시스템 포인터를 쓰지 않으므로 손쉬운 사용 권한이 필요 없다.
 
@@ -79,10 +82,10 @@ closed shadow DOM은 월드 설정으로 읽는다([ADR 0003](adr/0003-closed-sh
 
 AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘T로 연 탭에서 직접 로그인한다. 쿠키는 공유되지만 그 탭 자체는 AI에게 보이지 않는다.
 
-사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다.
+사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
 
 ## 테스트용 실행
-`WI_BROWSER_TEST_DIR`을 주면 소켓, 탭 기록, 다운로드를 그 폴더에 두고 쿠키는 메모리에만 둔다. 재실행을 시험할 때만 `WI_BROWSER_TEST_STORE`에 UUID를 줘 별도 저장소를 쓴다.
+`WI_BROWSER_TEST_DIR`을 주면 소켓, 탭, 권한, 방문 기록, 북마크, AI 작업 기록, 다운로드를 그 폴더에 두고 쿠키는 메모리에만 둔다. 재실행을 시험할 때만 `WI_BROWSER_TEST_STORE`에 UUID를 줘 별도 저장소를 쓴다.
 
 ## 주의할 제약
 - **소켓 경로는 104바이트보다 짧아야 한다.** `~/Library/Application Support/WiBrowser/control.sock`을 쓰고 시작할 때 길이를 검사한다.

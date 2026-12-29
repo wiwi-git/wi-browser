@@ -9,11 +9,13 @@ protocol SavedPage {
 }
 
 extension SavedPage {
-    /// 띄어 쓴 말이 모두 제목이나 주소에 있는지.
-    func matches(_ query: String) -> Bool {
-        query.split(whereSeparator: \.isWhitespace).allSatisfy {
-            title.localizedCaseInsensitiveContains($0) || url.absoluteString.localizedCaseInsensitiveContains($0)
-        }
+    func matches(_ query: String) -> Bool { query.matches(anyOf: [title, url.absoluteString]) }
+}
+
+extension String {
+    /// 검색어로 볼 때, 띄어 쓴 말이 저마다 어느 글에든 들어 있는지.
+    func matches(anyOf texts: [String]) -> Bool {
+        split(whereSeparator: \.isWhitespace).allSatisfy { word in texts.contains { $0.localizedCaseInsensitiveContains(word) } }
     }
 }
 

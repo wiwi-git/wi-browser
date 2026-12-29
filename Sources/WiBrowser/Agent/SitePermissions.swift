@@ -20,12 +20,11 @@ final class SitePermissions {
         var clients: Set<String> = []
     }
     private var saved: Saved
-    @ObservationIgnored private let paths: AppPaths
+    @ObservationIgnored private let file: PrivateFile<Saved>
 
     init(paths: AppPaths) {
-        self.paths = paths
-        saved = (try? Data(contentsOf: URL(filePath: paths.permissions)))
-            .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        file = PrivateFile(path: paths.permissions, paths: paths)
+        saved = file.read() ?? Saved()
     }
 
     var sites: [(host: String, level: Level)] { saved.sites.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
@@ -55,9 +54,5 @@ final class SitePermissions {
         save()
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(saved), (try? paths.prepare()) != nil else { return }
-        try? data.write(to: URL(filePath: paths.permissions), options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.permissions)
-    }
+    private func save() { file.write(saved) }
 }
