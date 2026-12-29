@@ -19,6 +19,7 @@ extension TabEvents: WKNavigationDelegate {
         if isRepeat, action.request.httpMethod == "POST", !tab.rules.allowsResubmission() { return .cancel }
         if action.shouldPerformDownload { return await tab.rules.allowsDownload(url) ? .download : .cancel }
         let clicked = action.navigationType == .linkActivated
+        if url.scheme == "webkit-extension", tab.rules.belongsToUser { return .allow }
         guard ["http", "https", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "") else {
             tab.rules.openExternally(url, clicked: clicked)
             return .cancel

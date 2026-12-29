@@ -48,6 +48,7 @@ struct Toolbar: View {
             }
             icon(isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)") { browser.toggleBookmark() }
                 .disabled(tab?.url?.recordable == nil)
+            ExtensionsMenu(browser: browser)
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }

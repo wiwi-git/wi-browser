@@ -36,6 +36,7 @@ struct BrowserView: View {
         .sheet(isPresented: $browser.showsActivityHistory) {
             ActivityHistoryView(log: browser.agents.log) { browser.showsActivityHistory = false }
         }
+        .sheet(isPresented: $browser.showsExtensions) { ExtensionsView(browser: browser) }
         .sheet(item: $browser.library) { LibraryView(browser: browser, section: $0) }
     }
 }

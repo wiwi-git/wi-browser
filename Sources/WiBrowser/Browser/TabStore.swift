@@ -11,11 +11,13 @@ final class TabStore {
     let downloads: Downloads
     let history: History
     let bookmarks: Bookmarks
+    let extensions: Extensions
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
     @ObservationIgnored let container = NSView()
     @ObservationIgnored var pickFiles = Dialogs.pickFiles
     @ObservationIgnored private var nextID = 1
+    @ObservationIgnored private var isRestored = false
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration]
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private let archive: PrivateFile<SavedTabs>
@@ -28,10 +30,14 @@ final class TabStore {
         history = History(paths: paths)
         bookmarks = Bookmarks(paths: paths)
         archive = PrivateFile(path: paths.tabs, paths: paths)
-        let ai = Profile.ai.configuration(paths)
-        configurations = [.personal: Profile.personal.configuration(paths), .ai: ai]
+        extensions = Extensions(paths: paths)
+        let personal = Profile.personal.configuration(paths), ai = Profile.ai.configuration(paths)
+        configurations = [.personal: personal, .ai: ai]
+        extensions.install(in: personal, .personal)
+        extensions.install(in: ai, .ai)
         // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭의 페이지에는 아무것도 넣지 않는다.
         PageBridge { [weak self] in self?.tab(for: $0)?.page }.install(in: ai)
+        extensions.store = self
     }
 
     func tab(for webView: WKWebView?) -> Tab? { tabs.first { $0.webView === webView } }
@@ -44,6 +50,14 @@ final class TabStore {
         let tab = attach(configurations[profile]!, profile, rules ?? userRules)
         if select || selected == nil { self.select(tab) }
         if let url { tab.webView.load(URLRequest(url: url)) }
+        return tab
+    }
+
+    /// 확장의 설정 화면. WebKit이 준 설정으로만 열린다.
+    func openExtensionPage(_ url: URL, _ configuration: WKWebViewConfiguration) -> Tab {
+        let tab = attach(configuration, .personal, userRules)
+        select(tab)
+        tab.webView.load(URLRequest(url: url))
         return tab
     }
 
@@ -60,6 +74,7 @@ final class TabStore {
         let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self, weak webView] in
             self?.recordVisit(webView)
             self?.saveSoon()
+            if let self, let tab = self.tab(for: webView) { self.extensions.didChange(tab) }
         }
         nextID += 1
         webView.autoresizingMask = [.width, .height]
@@ -69,6 +84,7 @@ final class TabStore {
         webView.allowsMagnification = true
         container.addSubview(webView, positioned: .below, relativeTo: container.subviews.first)
         tabs.append(tab)
+        extensions.didOpen(tab)
         saveSoon()
         return tab
     }
@@ -78,6 +94,7 @@ final class TabStore {
         selected = tab
         container.subviews = tabs.filter { $0 !== tab }.map(\.webView) + [tab.webView]
         tab.wake()
+        extensions.didSelect(tab)
         saveSoon()
     }
 
@@ -85,6 +102,7 @@ final class TabStore {
     func close(_ tab: Tab) {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
         tabs.remove(at: index)
+        extensions.didClose(tab)
         tab.webView.stopLoading()
         tab.webView.navigationDelegate = nil
         tab.webView.uiDelegate = nil
@@ -125,7 +143,10 @@ final class TabStore {
     func save() {
         saving?.cancel()
         saving = nil
-        let mine = tabs.filter(\.rules.belongsToUser)
+        // 복원하기 전에 저장하면 지난 탭을 잃는다.
+        guard isRestored else { return }
+        // 확장의 페이지는 주소가 켤 때마다 바뀌어 다시 열 수 없다.
+        let mine = tabs.filter { $0.rules.belongsToUser && $0.url?.scheme != "webkit-extension" }
         archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0))
         history.save()
     }
@@ -139,6 +160,7 @@ final class TabStore {
     }
 
     func restore() {
+        isRestored = true
         if let saved = archive.read() {
             for item in saved.tabs { attach(configurations[item.profile]!, item.profile, userRules).restore(item) }
             if !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }

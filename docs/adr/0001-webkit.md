@@ -15,7 +15,7 @@ Chromium(CEF) 대신 macOS의 WKWebView를 쓴다.
 ## 대가
 - CDP가 없어 스냅샷, 입력, 대기를 직접 만들어야 한다. AI 조작의 완성도는 Chromium 쪽이 유리하다.
 - 네트워크 가로채기와 요청 목록을 쓰기 어렵다.
-- Chrome 확장과 일부 Chrome 전용 사이트를 지원하지 못한다.
+- (2026-12-30: 표준 웹 확장은 [ADR 0005](0005-web-extensions.md)로 지원한다) Chrome 확장과 일부 Chrome 전용 사이트를 지원하지 못한다.
 - Google 로그인이 막힐 수 있다.
 
 ## 다시 볼 조건

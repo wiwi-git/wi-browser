@@ -22,6 +22,7 @@ public struct AppPaths: Sendable {
     public var permissions: String { support + "/permissions.json" }
     public var activity: String { support + "/activity" }
     public var tabs: String { support + "/tabs.json" }
+    public var extensions: String { support + "/extensions" }
     public var history: String { support + "/history.json" }
     public var bookmarks: String { support + "/bookmarks.json" }
 

@@ -16,6 +16,17 @@ enum Profile: String, Codable {
         return WKWebsiteDataStore(forIdentifier: UUID(uuidString: id)!)
     }
 
+    /// 확장이 저장하는 설정도 프로필마다 나눈다.
+    @MainActor
+    func extensionStorage(_ paths: AppPaths) -> WKWebExtensionController.Configuration {
+        if paths.isTest { return .nonPersistent() }
+        let id = switch self {
+        case .personal: "0D4B5C52-7A0E-4A39-9C5B-5E1F3C7A9B10"
+        case .ai: "8F1E2D3C-4B5A-4968-8776-A5B4C3D2E1F0"
+        }
+        return .init(identifier: UUID(uuidString: id)!)
+    }
+
     @MainActor
     func configuration(_ paths: AppPaths) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()

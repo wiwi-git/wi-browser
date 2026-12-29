@@ -13,6 +13,7 @@ final class BrowserWindow: NSObject {
     var showsFind = false
     var showsConnections = false
     var showsActivityHistory = false
+    var showsExtensions = false
     /// 열려 있는 방문 기록이나 북마크 창.
     var library: LibraryView.Section?
     let suggestions = AddressSuggestions()
@@ -87,6 +88,14 @@ final class BrowserWindow: NSObject {
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() { showsSidebar.toggle() }
     @objc func openConnections() { showsConnections = true }
+    @objc func openExtensions() { showsExtensions = true }
+    func runExtension(_ id: String) {
+        if let tab = store.selected { store.extensions.run(id, in: tab) }
+    }
+    func openExtensionOptions(_ id: String) {
+        showsExtensions = false
+        store.extensions.openOptions(id)
+    }
     @objc func openActivityHistory() { showsActivityHistory = true }
     @objc func toggleActivity() {
         let show = !activityShown
