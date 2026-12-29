@@ -8,13 +8,13 @@ struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon("sidebar.left", "사이드바") { browser.toggleSidebar() }
-            icon("chevron.left", "뒤로") { browser.back() }.disabled(tab?.canGoBack != true)
-            icon("chevron.right", "앞으로") { browser.forward() }.disabled(tab?.canGoForward != true)
+            icon("sidebar.left", "사이드바 (⇧⌘S)") { browser.toggleSidebar() }
+            icon("chevron.left", "뒤로 (⌘[)", isEnabled: tab?.canGoBack == true) { browser.back() }
+            icon("chevron.right", "앞으로 (⌘])", isEnabled: tab?.canGoForward == true) { browser.forward() }
             if tab?.isLoading == true {
-                icon("xmark", "중지") { browser.stop() }
+                icon("xmark", "불러오기 중지") { browser.stop() }
             } else {
-                icon("arrow.clockwise", "새로고침") { browser.reload() }
+                icon("arrow.clockwise", "새로고침 (⌘R)") { browser.reload() }
             }
             HStack(spacing: 6) {
                 if tab?.profile == .ai {
@@ -22,7 +22,7 @@ struct Toolbar: View {
                 }
                 if tab?.shownURL?.isUnencrypted == true {
                     Label("주의: 암호화 안 됨", systemImage: "lock.open.fill").font(.caption).foregroundStyle(.orange).fixedSize()
-                        .help("주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요.")
+                        .hint(Self.unencrypted).accessibilityHint(Self.unencrypted)
                 }
                 TextField("검색 또는 주소 입력", text: $text)
                     .textFieldStyle(.plain)
@@ -46,13 +46,14 @@ struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
-            icon(isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)") { browser.toggleBookmark() }
-                .disabled(tab?.url?.recordable == nil)
+            icon(
+                isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)", isEnabled: tab?.url?.recordable != nil
+            ) { browser.toggleBookmark() }
             ExtensionsMenu(browser: browser)
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
-            icon("sidebar.right", "AI 활동") { browser.toggleActivity() }
+            icon("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
         // 사이드바를 접으면 창 버튼 자리를 비운다.
         .padding(.leading, browser.showsSidebar ? 12 : 84)
@@ -66,6 +67,7 @@ struct Toolbar: View {
         .onChange(of: focused) { suggest() }
     }
 
+    private static let unencrypted = "주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요."
     private var isBookmarked: Bool { browser.store.bookmarks.contains(tab?.url) }
 
     /// 사용자가 쓴 글에만 제안한다. 앱이 채운 주소에는 띄우지 않는다.
@@ -74,9 +76,11 @@ struct Toolbar: View {
         browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
     }
 
-    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+    private func icon(_ name: String, _ label: String, isEnabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).frame(width: 20, height: 20) }
-            .buttonStyle(.borderless).help(label).accessibilityLabel(label)
+            .buttonStyle(.borderless).accessibilityLabel(label)
+            // 누를 수 없을 때도 힌트가 뜨도록 힌트를 바깥에 둔다.
+            .disabled(!isEnabled).hint(label)
     }
 }
 
@@ -91,11 +95,11 @@ struct FindBar: View {
                 .focused($focused)
                 .onSubmit { browser.findNext() }
                 .onExitCommand { browser.closeFind() }
-            Button("이전", systemImage: "chevron.up") { browser.findPrevious() }
-            Button("다음", systemImage: "chevron.down") { browser.findNext() }
+            Button("이전", systemImage: "chevron.up") { browser.findPrevious() }.hint("이전 찾기 (⇧⌘G)")
+            Button("다음", systemImage: "chevron.down") { browser.findNext() }.hint("다음 찾기 (⌘G)")
             if browser.findMissed { Text("찾는 글이 없습니다").foregroundStyle(.secondary) }
             Spacer()
-            Button("닫기", systemImage: "xmark") { browser.closeFind() }
+            Button("닫기", systemImage: "xmark") { browser.closeFind() }.hint("찾기 닫기 (esc)")
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
         .padding(.horizontal, 12).padding(.bottom, 8)

@@ -74,7 +74,7 @@ struct LibraryView: View {
             if let date = row.date {
                 Text(date, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(.tertiary)
             }
-            Button("지우기", systemImage: "xmark") { remove(row.id) }.labelStyle(.iconOnly).buttonStyle(.borderless)
+            Button("지우기", systemImage: "xmark") { remove(row.id) }.labelStyle(.iconOnly).buttonStyle(.borderless).help("지우기")
         }.padding(.horizontal, 6).padding(.vertical, 6)
     }
 

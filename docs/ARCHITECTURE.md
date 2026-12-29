@@ -29,6 +29,7 @@ WiBrowser.app
 | 웹페이지가 요청하는 새로운 일 | `TabRules`에 항목 하나. 사용자 탭과 AI 탭이 각각 답한다 |
 | 방문 기록, 북마크 | `Browser`에 저장, `UI`에 화면 |
 | 확장 프로그램 | 실행은 WebKit이 맡고 관리는 `Browser/Extensions`. 광고 차단은 그 안의 `AdBlock`(직접 적은 목록), `FilterList`(목록 내려받기. 목록을 더하려면 `FilterSource`에 하나), `FilterRules`(규칙으로 바꾸기), `AdBlockUpdater`(갱신). [ADR 0005](adr/0005-web-extensions.md) |
+| 새 탭 화면, 버튼 힌트 | `UI/NewTabPage`, `UI/Hints`. 창 안의 새 버튼에는 `hint(_:)`를, 따로 뜨는 창에서는 `help(_:)`를 단다 |
 | 보안 업데이트 알림 | `Browser/SecurityUpdates`(피드 받기와 버전 견주기), 화면은 `UI/RequestBars`의 `SecurityBar` |
 | 다른 AI 앱 연결 | `Integrations` |
 

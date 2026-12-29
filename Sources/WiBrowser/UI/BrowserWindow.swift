@@ -17,6 +17,7 @@ final class BrowserWindow: NSObject {
     /// 열려 있는 방문 기록이나 북마크 창.
     var library: LibraryView.Section?
     let suggestions = AddressSuggestions()
+    let hints = Hints()
     @ObservationIgnored let connections: Connections
     let security: SecurityUpdates
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
@@ -78,14 +79,9 @@ final class BrowserWindow: NSObject {
         if store.selected?.rules.belongsToUser == true { go(url.absoluteString) } else { store.open(url, select: true) }
     }
 
-    @objc func newTab() {
-        store.open(nil, select: true)
-        addressFocus += 1
-    }
-    @objc func newAITab() {
-        store.open(nil, profile: .ai, select: true)
-        addressFocus += 1
-    }
+    /// 커서는 새 탭 화면의 검색칸이 가져간다.
+    @objc func newTab() { store.open(nil, select: true) }
+    @objc func newAITab() { store.open(nil, profile: .ai, select: true) }
     @objc func closeTab() { if let tab = store.selected { store.close(tab) } }
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() { showsSidebar.toggle() }
@@ -117,6 +113,7 @@ final class BrowserWindow: NSObject {
                 // 페이지가 쓰지 않은 AI의 키를 WebKit이 돌려보낸 것. 주소창 등 다른 칸에 들어가지 않게 버린다.
                 if event.type == .keyDown || event.type == .keyUp, InputDriver.isOurs(event) { return true }
                 guard let self else { return false }
+                if event.type != .keyUp { self.hints.hide() }
                 if self.isExtraClick(event) { return true }
                 self.noticeUser(event)
                 return false

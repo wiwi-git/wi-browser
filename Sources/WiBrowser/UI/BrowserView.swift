@@ -19,16 +19,21 @@ struct BrowserView: View {
                             UnsafePage(page: tab.page).id(tab.id)
                         } else if let tab = browser.store.selected, let error = tab.loadError {
                             ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
+                        } else if let tab = browser.store.selected, tab.isBlank {
+                            NewTabPage(browser: browser, tab: tab).id(tab.id)
                         }
                     }
+                    .overlay(alignment: .bottom) { NewTabNotice(store: browser.store) }
                     .overlay(alignment: .top) { RequestBars(browser: browser) }
-                    .overlay(alignment: .top) { SuggestionList(browser: browser) }
+                    .overlay(alignment: .top) { SuggestionList(suggestions: browser.suggestions, open: browser.go).padding(.horizontal, 40).padding(.top, 4) }
             }
             if browser.activityShown {
                 Divider()
                 ActivityPanel(browser: browser).frame(width: 270)
             }
         }
+        .overlay { HintLayer(hints: browser.hints) }
+        .environment(browser.hints)
         .ignoresSafeArea()
         .sheet(isPresented: $browser.showsConnections) {
             ConnectionsView(connections: browser.connections) { browser.showsConnections = false }

@@ -18,7 +18,7 @@ struct ExtensionsMenu: View {
             Image(systemName: "puzzlepiece.extension").frame(width: 20, height: 20)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("확장 프로그램").accessibilityLabel("확장 프로그램")
+        .hint("확장 프로그램").accessibilityLabel("확장 프로그램")
         .background(PopupAnchor(browser: browser))
     }
 }

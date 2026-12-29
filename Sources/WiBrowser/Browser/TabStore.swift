@@ -8,6 +8,8 @@ import WiProtocol
 final class TabStore {
     private(set) var tabs: [Tab] = []
     private(set) var selected: Tab?
+    /// 방금 열렸다고 알릴 탭.
+    private(set) var justOpened: Tab?
     let downloads: Downloads
     let history: History
     let bookmarks: Bookmarks
@@ -49,7 +51,9 @@ final class TabStore {
     func open(_ url: URL?, profile: Profile = .personal, rules: (any TabRules)? = nil, select: Bool) -> Tab {
         let tab = attach(configurations[profile]!, profile, rules ?? userRules)
         if select || selected == nil { self.select(tab) }
+        tab.isBlank = url == nil
         if let url { tab.webView.load(URLRequest(url: url)) }
+        announce(tab)
         return tab
     }
 
@@ -59,6 +63,7 @@ final class TabStore {
         tab.usesExtensionConfiguration = true
         if select { self.select(tab) }
         tab.webView.load(URLRequest(url: url))
+        announce(tab)
         return tab
     }
 
@@ -66,8 +71,17 @@ final class TabStore {
         let popup = attach(configuration, opener.profile, opener.rules.rulesForPopup())
         popup.usesExtensionConfiguration = opener.usesExtensionConfiguration
         opener.rules.didOpen(popup: popup, from: opener)
+        announce(popup)
         return popup
     }
+
+    /// AI의 탭은 여럿이 한꺼번에 열리고 AI 활동에 나오므로 알리지 않는다.
+    private func announce(_ tab: Tab) {
+        guard tab.rules.belongsToUser else { return }
+        tab.isUnseen = tab !== selected
+        justOpened = tab
+    }
+    func dismissNotice() { justOpened = nil }
 
     /// 보이지 않는 탭도 숨기지 않고 선택된 탭 뒤에 둔다. 그래야 WebKit이 멈추지 않고 입력을 받는다.
     private func attach(_ configuration: WKWebViewConfiguration, _ profile: Profile, _ rules: any TabRules) -> Tab {
@@ -94,6 +108,7 @@ final class TabStore {
     func select(_ tab: Tab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
         selected = tab
+        tab.isUnseen = false
         container.subviews = tabs.filter { $0 !== tab }.map(\.webView) + [tab.webView]
         tab.wake()
         extensions.didSelect(tab)
@@ -104,6 +119,7 @@ final class TabStore {
     func close(_ tab: Tab) {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
         tabs.remove(at: index)
+        if justOpened === tab { justOpened = nil }
         extensions.didClose(tab)
         tab.webView.stopLoading()
         tab.webView.navigationDelegate = nil
@@ -170,5 +186,7 @@ final class TabStore {
             if isFirst, !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
         }
         if tabs.isEmpty { open(nil, select: true) }
+        // 앱을 켤 때 생긴 탭은 알리지 않는다.
+        justOpened = nil
     }
 }

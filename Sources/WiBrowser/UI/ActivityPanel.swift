@@ -11,8 +11,8 @@ struct ActivityPanel: View {
                 Text("AI 활동").font(.headline)
                 Spacer()
                 Button("작업 기록", systemImage: "clock.arrow.circlepath") { browser.openActivityHistory() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("지난 작업 기록")
-                Button("닫기", systemImage: "xmark") { browser.toggleActivity() }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).hint("지난 작업 기록")
+                Button("닫기", systemImage: "xmark") { browser.toggleActivity() }.labelStyle(.iconOnly).buttonStyle(.borderless).hint("AI 활동 닫기 (⇧⌘A)")
             }.padding(.horizontal, 14).frame(height: 44)
             Divider()
             if agents.sessions.isEmpty {
@@ -119,7 +119,7 @@ private struct PermissionList: View {
                                 ForEach(SitePermissions.Level.allCases, id: \.self) { Text($0.label).tag($0) }
                             }.labelsHidden().fixedSize()
                             Button("지우기", systemImage: "xmark") { agents.setPermission(site.host, nil) }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                .labelStyle(.iconOnly).buttonStyle(.borderless).hint("이 사이트의 권한 지우기")
                         }
                     }
                     HStack {
@@ -131,7 +131,7 @@ private struct PermissionList: View {
                             Text("연결 허용: \(name)").lineLimit(1)
                             Spacer()
                             Button("지우기", systemImage: "xmark") { permissions.setClient(name, allowed: false) }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                .labelStyle(.iconOnly).buttonStyle(.borderless).hint("연결 허용 지우기")
                         }
                     }
                     Text("정하지 않은 사이트는 읽기만 합니다.").foregroundStyle(.secondary)

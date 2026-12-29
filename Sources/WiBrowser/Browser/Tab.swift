@@ -21,6 +21,10 @@ final class Tab: Identifiable {
     private(set) var canGoForward = false
     /// 확장의 설정 화면과, 그 화면이 띄운 창. WebKit이 준 설정으로만 열리고, 웹 주소는 열지 못한다.
     var usesExtensionConfiguration = false
+    /// 아직 아무것도 열지 않은 새 탭. 첫 페이지가 도착하면 풀린다.
+    var isBlank = false
+    /// 뒤에서 열려 사용자가 아직 보지 않은 탭.
+    var isUnseen = false
     var loadError: String? {
         get { page.loadError }
         set { page.loadError = newValue }
@@ -74,6 +78,7 @@ final class Tab: Identifiable {
         pending = saved
         title = saved.title
         url = saved.url
+        isBlank = saved.url == nil
     }
 
     func wake() {

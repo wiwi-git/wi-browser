@@ -12,19 +12,21 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
+            ScrollViewReader { list in ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     header("내 탭") {
-                        Button("새 탭", systemImage: "plus") { browser.newTab() }.help("새 탭 (⌘T)")
+                        Button("새 탭", systemImage: "plus") { browser.newTab() }.hint("새 탭 (⌘T)")
                     }
-                    ForEach(store.tabs.filter { $0.owner == nil }) { TabRow(tab: $0, store: store) }
+                    ForEach(store.tabs.filter { $0.owner == nil }) { TabRow(tab: $0, store: store).id("탭 \($0.id)") }
                     ForEach(aiGroups, id: \.id) { group in
                         header(group.session.label) {
-                            Button("모두 닫기", systemImage: "xmark") { group.tabs.forEach(store.close) }.help("이 AI의 탭 모두 닫기")
+                            Button("모두 닫기", systemImage: "xmark") { group.tabs.forEach(store.close) }.hint("이 AI의 탭 모두 닫기")
                         }.padding(.top, 10)
-                        ForEach(group.tabs) { TabRow(tab: $0, store: store) }
+                        ForEach(group.tabs) { TabRow(tab: $0, store: store).id("탭 \($0.id)") }
                     }
                 }.padding(8)
+            }
+            .onChange(of: store.justOpened?.id) { _, id in if let id { withAnimation { list.scrollTo("탭 \(id)") } } }
             }
             if !store.downloads.items.isEmpty { DownloadList(downloads: store.downloads) }
         }
@@ -45,6 +47,7 @@ private struct TabRow: View {
     let tab: Tab
     let store: TabStore
     @State private var hovering = false
+    @State private var flashes = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -60,15 +63,25 @@ private struct TabRow: View {
             Spacer(minLength: 0)
             if hovering {
                 Button("탭 닫기", systemImage: "xmark") { store.close(tab) }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).hint("탭 닫기")
+            } else if tab.isUnseen {
+                Circle().fill(.tint).frame(width: 7, height: 7).accessibilityLabel("아직 보지 않음")
             }
         }
         .padding(.horizontal, 8).frame(height: 30)
         .background(tab === store.selected ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
+        .background(Color.accentColor.opacity(flashes ? 0.7 : 0), in: .rect(cornerRadius: 7))
+        // 새로 열린 탭은 잠깐 밝혔다가 서서히 되돌린다.
+        .task(id: store.justOpened?.id) {
+            guard store.justOpened === tab else { return }
+            flashes = true
+            try? await Task.sleep(for: .seconds(0.3))
+            withAnimation(.easeOut(duration: 1.2)) { flashes = false }
+        }
         .contentShape(.rect)
         .onTapGesture { store.select(tab) }
         .onHover { hovering = $0 }
-        .help(tab.label)
+        .hint(tab.label)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(tab === store.selected ? [.isButton, .isSelected] : .isButton)
     }
@@ -84,7 +97,7 @@ private struct DownloadList: View {
                 Text("다운로드").font(.caption.bold()).foregroundStyle(.secondary)
                 Spacer()
                 Button("목록 비우기", systemImage: "xmark") { downloads.clearFinished() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("목록 비우기 (파일은 남음)")
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).hint("목록 비우기 (파일은 남음)")
             }
             ForEach(downloads.items.prefix(4)) { item in
                 VStack(alignment: .leading, spacing: 2) {

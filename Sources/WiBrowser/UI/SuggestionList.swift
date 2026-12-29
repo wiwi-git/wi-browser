@@ -25,21 +25,20 @@ final class AddressSuggestions {
 
 /// 웹페이지 위에 겹쳐 그린다. 페이지의 크기는 바뀌지 않는다.
 struct SuggestionList: View {
-    let browser: BrowserWindow
-    private var suggestions: AddressSuggestions { browser.suggestions }
+    let suggestions: AddressSuggestions
+    let open: (String) -> Void
 
     var body: some View {
         if !suggestions.items.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(suggestions.items.enumerated()), id: \.element.id) { index, item in
-                    SuggestionRow(item: item, isChosen: index == suggestions.chosen) { browser.go(item.url.absoluteString) }
+                    SuggestionRow(item: item, isChosen: index == suggestions.chosen) { open(item.url.absoluteString) }
                 }
             }
             .padding(6)
             .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
             .shadow(radius: 12, y: 4)
-            .padding(.horizontal, 40).padding(.top, 4)
         }
     }
 }

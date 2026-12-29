@@ -64,6 +64,7 @@ extension TabEvents: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         tab(webView)?.awaitsResponse = false
         tab(webView)?.page.didChangeDocument()
+        tab(webView)?.isBlank = false
     }
 
     func webView(
