@@ -21,7 +21,7 @@ final class ToolRouter {
             let url = try PolicyGate.checkedURL(args.url)
             let tab: Tab
             if args.newTab == true || (args.tab == nil && session.currentTab == nil) {
-                tab = store.open(url, owner: session, select: false)
+                tab = store.open(url, profile: .ai, owner: session, select: false)
             } else {
                 tab = try self.tab(args, session)
                 tab.loadError = nil
@@ -79,6 +79,18 @@ final class ToolRouter {
                 }
             }
 
+        case "tabs":
+            switch args.action {
+            case "list": break
+            case "close": store.close(try tab(args, session))
+            default: throw ToolError("bad_arguments", "action은 list 또는 close입니다.")
+            }
+            let mine = store.tabs.filter { $0.owner === session }
+            if mine.isEmpty { return "열린 탭이 없습니다." }
+            return fenced(mine.map {
+                "탭 \($0.id)\($0 === session.currentTab ? " (현재)" : "") · \($0.label) · \($0.url?.absoluteString ?? "")"
+            }.joined(separator: "\n"))
+
         default:
             throw ToolError("unknown_tool", "없는 도구입니다: \(tool)")
         }
@@ -132,15 +144,19 @@ final class ToolRouter {
     }
 
     private func page(_ tab: Tab, _ body: String, note: String? = nil) -> String {
-        let fence = String(UInt32.random(in: 0...UInt32.max), radix: 16)
-        // 제목과 주소도 웹페이지가 정하는 값이라 안쪽에 둔다.
-        return """
-            탭 \(tab.id)\(note.map { " · " + $0 } ?? "")
-            <page id="\(fence)">
+        // 제목, 주소, 알림창의 글도 웹페이지가 정하는 값이라 안쪽에 둔다.
+        let notices = tab.notices.map { "! " + $0 + "\n" }.joined()
+        tab.notices.removeAll()
+        return "탭 \(tab.id)\(note.map { " · " + $0 } ?? "")\n" + fenced("""
             제목: \(tab.webView.title ?? "")
             주소: \(tab.webView.url?.absoluteString ?? "")
-            \(body)
-            </page id="\(fence)">
-            """
+            \(notices)\(body)
+            """)
+    }
+
+    /// 신뢰할 수 없는 웹 내용을 감싼다. 번호가 매번 달라 페이지가 울타리를 닫는 척할 수 없다.
+    private func fenced(_ content: String) -> String {
+        let id = String(UInt32.random(in: 0...UInt32.max), radix: 16)
+        return "<page id=\"\(id)\">\n\(content)\n</page id=\"\(id)\">"
     }
 }

@@ -1,0 +1,24 @@
+import Foundation
+
+/// 앱이 파일을 두는 곳. `WI_BROWSER_TEST_DIR`을 주면 모든 것을 그 폴더에 두고,
+/// 쿠키도 디스크에 남기지 않아 사용자의 프로필과 섞이지 않는다.
+public struct AppPaths: Sendable {
+    public let support: String
+    public let downloads: String
+    public let isTest: Bool
+
+    public init(testDirectory: String? = ProcessInfo.processInfo.environment["WI_BROWSER_TEST_DIR"]) {
+        isTest = testDirectory != nil
+        support = testDirectory ?? NSHomeDirectory() + "/Library/Application Support/WiBrowser"
+        downloads = testDirectory.map { $0 + "/downloads" } ?? NSHomeDirectory() + "/Downloads"
+    }
+
+    public var socket: String { support + "/control.sock" }
+    public var tabs: String { support + "/tabs.json" }
+
+    /// 본인만 볼 수 있는 폴더로 만든다.
+    public func prepare() throws {
+        try FileManager.default.createDirectory(
+            atPath: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+}

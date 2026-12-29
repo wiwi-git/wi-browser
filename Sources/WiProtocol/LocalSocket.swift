@@ -2,11 +2,7 @@ import Darwin
 import Foundation
 
 public enum ControlSocket {
-    /// `WI_BROWSER_SOCKET`은 테스트에서 별도 경로를 쓸 때만 지정한다.
-    public static var path: String {
-        ProcessInfo.processInfo.environment["WI_BROWSER_SOCKET"]
-            ?? NSHomeDirectory() + "/Library/Application Support/WiBrowser/control.sock"
-    }
+    public static var path: String { AppPaths().socket }
 
     public static func connect() throws -> LineSocket {
         let fd = try makeSocket()
@@ -24,10 +20,7 @@ public enum ControlSocket {
             existing.shutdown()
             throw ToolError("already_running", "wi-browser가 이미 실행 중입니다.")
         }
-        let directory = (path as NSString).deletingLastPathComponent
-        try FileManager.default.createDirectory(
-            atPath: directory, withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700])
+        try AppPaths().prepare()
         unlink(path)
         let fd = try makeSocket()
         let oldMask = umask(0o177)

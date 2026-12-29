@@ -1,66 +1,37 @@
 import AppKit
+import Observation
 import WebKit
 import WiProtocol
 
-@MainActor
-final class Tab {
-    let id: Int
-    let webView: WKWebView
-    /// 이 탭을 연 AI 세션. 사용자가 연 탭은 nil이고 AI가 볼 수 없다.
-    var owner: Session?
-    /// 문서 토큰 → 프레임. 문서가 바뀌면 토큰도 바뀐다.
-    var frames: [String: WKFrameInfo] = [:]
-    var frameNumbers: [String: Int] = [:]
-    var lastSnapshot: Snapshot?
-    var loadError: String?
-
-    init(id: Int, webView: WKWebView, owner: Session?) {
-        self.id = id
-        self.webView = webView
-        self.owner = owner
-    }
-
-    var label: String {
-        let title = webView.title.flatMap { $0.isEmpty ? nil : $0 } ?? webView.url?.host() ?? "새 탭"
-        return (owner.map { "AI \($0.id) · " } ?? "") + title.prefix(24)
-    }
-
-    func number(forFrame token: String) -> Int {
-        if let number = frameNumbers[token] { return number }
-        let number = frameNumbers.count + 1
-        frameNumbers[token] = number
-        return number
-    }
-}
-
-/// MCP 연결 하나.
-@MainActor
-final class Session {
-    let id: Int
-    var currentTab: Tab?
-    init(id: Int) { self.id = id }
-}
-
-@MainActor
+@MainActor @Observable
 final class TabStore: NSObject {
-    static let world = makeWorld()
+    @ObservationIgnored static let world = makeWorld()
     private(set) var tabs: [Tab] = []
     private(set) var selected: Tab?
-    let container = NSView()
-    var onChange: () -> Void = {}
-    private var nextID = 1
-    private let configuration = WKWebViewConfiguration()
+    let downloads: Downloads
+    @ObservationIgnored let container = NSView()
+    @ObservationIgnored private var nextID = 1
+    @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration] = [:]
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    private let paths: AppPaths
 
-    override init() {
+    init(paths: AppPaths = AppPaths()) {
+        self.paths = paths
+        downloads = Downloads(folder: paths.downloads)
         super.init()
-        // AI용 프로필. 사용자의 Safari와 저장소를 나눈다.
-        configuration.websiteDataStore = WKWebsiteDataStore(
-            forIdentifier: UUID(uuidString: "6E0B5B0C-4C1D-4E0E-9B7C-0A1B2C3D4E5F")!)
-        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
-        configuration.preferences.inactiveSchedulingPolicy = .none
-        configuration.userContentController.addUserScript(WKUserScript(
+        for profile in [Profile.personal, .ai] {
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = profile.dataStore(persistent: !paths.isTest)
+            configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+            configuration.preferences.isElementFullscreenEnabled = true
+            configurations[profile] = configuration
+        }
+        // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭의 페이지에는 아무것도 넣지 않는다.
+        let ai = configurations[.ai]!
+        ai.preferences.inactiveSchedulingPolicy = .none
+        ai.userContentController.addUserScript(WKUserScript(
             source: PageScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
-        configuration.userContentController.add(self, contentWorld: Self.world, name: "wi")
+        ai.userContentController.add(self, contentWorld: Self.world, name: "wi")
     }
 
     /// closed shadow root를 읽을 수 있는 격리된 월드.
@@ -88,36 +59,98 @@ final class TabStore: NSObject {
         return .world(name: "wi-browser")
     }
 
+    // MARK: 탭 열고 닫기
+
     @discardableResult
-    func open(_ url: URL?, owner: Session?, select: Bool) -> Tab {
-        let tab = attach(WKWebView(frame: container.bounds, configuration: configuration), owner: owner)
+    func open(_ url: URL?, profile: Profile = .personal, owner: Session? = nil, select: Bool) -> Tab {
+        let tab = attach(
+            WKWebView(frame: container.bounds, configuration: configurations[profile]!), profile: profile, owner: owner)
         if select || selected == nil { self.select(tab) }
         if let url { tab.webView.load(URLRequest(url: url)) }
         return tab
     }
 
     /// 보이지 않는 탭도 숨기지 않고 선택된 탭 뒤에 둔다. 그래야 WebKit이 멈추지 않고 입력을 받는다.
-    private func attach(_ webView: WKWebView, owner: Session?) -> Tab {
-        let tab = Tab(id: nextID, webView: webView, owner: owner)
+    private func attach(_ webView: WKWebView, profile: Profile, owner: Session?) -> Tab {
+        let tab = Tab(id: nextID, webView: webView, profile: profile, owner: owner) { [weak self] in self?.saveSoon() }
         nextID += 1
         webView.frame = container.bounds
         webView.autoresizingMask = [.width, .height]
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
         container.addSubview(webView, positioned: .below, relativeTo: container.subviews.first)
         tabs.append(tab)
-        onChange()
+        saveSoon()
         return tab
     }
 
     func select(_ tab: Tab) {
+        guard tabs.contains(where: { $0 === tab }) else { return }
         selected = tab
         container.subviews = tabs.filter { $0 !== tab }.map(\.webView) + [tab.webView]
-        onChange()
+        tab.wake()
+        saveSoon()
+    }
+
+    /// 탭을 닫는다. 마지막 탭이면 빈 탭을 하나 연다.
+    func close(_ tab: Tab) {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        tabs.remove(at: index)
+        tab.webView.stopLoading()
+        tab.webView.navigationDelegate = nil
+        tab.webView.uiDelegate = nil
+        tab.webView.removeFromSuperview()
+        if tab.owner?.currentTab === tab { tab.owner?.currentTab = nil }
+        if selected === tab {
+            selected = nil
+            // AI 탭으로 갑자기 넘어가지 않도록 사용자의 탭을 먼저 고른다.
+            let mine = tabs.filter { $0.owner == nil }
+            let near = mine.last { ($0.id) < tab.id } ?? mine.first
+            if let near { select(near) } else { open(nil, select: true) }
+        }
+        saveSoon()
     }
 
     func tab(for webView: WKWebView?) -> Tab? { tabs.first { $0.webView === webView } }
+
+    // MARK: 저장과 복원
+
+    /// 사용자의 탭만 저장한다. AI의 탭은 연결이 끝나면 이어서 쓸 주인이 없다.
+    func save() {
+        saving?.cancel()
+        saving = nil
+        let mine = tabs.filter { $0.owner == nil }
+        let saved = SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0)
+        guard let data = try? JSONEncoder().encode(saved), (try? paths.prepare()) != nil else { return }
+        let url = URL(filePath: paths.tabs)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.tabs)
+    }
+
+    private func saveSoon() {
+        guard saving == nil else { return }
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { self?.save() }
+        }
+    }
+
+    func restore() {
+        if let data = try? Data(contentsOf: URL(filePath: paths.tabs)),
+            let saved = try? JSONDecoder().decode(SavedTabs.self, from: data)
+        {
+            for item in saved.tabs {
+                attach(
+                    WKWebView(frame: container.bounds, configuration: configurations[item.profile]!),
+                    profile: item.profile, owner: nil
+                ).restore(item)
+            }
+            if !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
+        }
+        if tabs.isEmpty { open(nil, select: true) }
+    }
 }
 
 extension TabStore: WKScriptMessageHandler {
@@ -128,32 +161,163 @@ extension TabStore: WKScriptMessageHandler {
     }
 }
 
-extension TabStore: WKNavigationDelegate, WKUIDelegate {
+// MARK: - 이동과 다운로드
+
+extension TabStore: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let tab = tab(for: webView), let url = action.request.url else { return .cancel }
+        if action.shouldPerformDownload { return allowDownload(tab, url) ? .download : .cancel }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if !["http", "https", "about", "blob", "data"].contains(scheme) {
+            // mailto: 같은 다른 앱의 주소는 사용자가 직접 눌렀을 때만 넘긴다.
+            if tab.owner != nil {
+                tab.notices.append("다른 앱을 여는 주소를 막았습니다: \(scheme)")
+            } else if action.navigationType == .linkActivated, scheme != "file", scheme != "javascript" {
+                NSWorkspace.shared.open(url)
+            }
+            return .cancel
+        }
+        if tab.owner == nil, action.navigationType == .linkActivated,
+            action.modifierFlags.contains(.command) || action.buttonNumber == 2
+        {
+            open(url, profile: tab.profile, select: action.modifierFlags.contains(.shift))
+            return .cancel
+        }
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        guard !response.canShowMIMEType || disposition.lowercased().hasPrefix("attachment") else { return .allow }
+        guard let tab = tab(for: webView) else { return .cancel }
+        return allowDownload(tab, response.response.url) ? .download : .cancel
+    }
+
+    /// AI의 다운로드는 승인 화면이 생기는 3단계까지 막는다.
+    private func allowDownload(_ tab: Tab, _ url: URL?) -> Bool {
+        guard tab.owner != nil else { return true }
+        tab.notices.append("다운로드를 막았습니다. 사용자가 직접 받아야 합니다: \(url?.lastPathComponent ?? "")")
+        return false
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloads.start(download)
+    }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        downloads.start(download)
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         tab(for: webView)?.loadError = nil
-        onChange()
+        tab(for: webView)?.failedURL = nil
     }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { onChange() }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onChange() }
+
     func webView(
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
     ) {
-        // -999는 다른 이동이 시작되어 취소된 것이다.
-        if (error as NSError).code != NSURLErrorCancelled { tab(for: webView)?.loadError = error.localizedDescription }
-        onChange()
-    }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        tab(for: webView)?.loadError = "웹페이지 프로세스가 종료되었습니다."
-        onChange()
+        // 다른 이동으로 취소됐거나(-999) 다운로드로 바뀐 것(WebKit 102)은 오류가 아니다.
+        let error = error as NSError
+        if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) { return }
+        guard let tab = tab(for: webView) else { return }
+        tab.failedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+        tab.loadError = error.localizedDescription
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard let tab = tab(for: webView) else { return }
+        defer { tab.lastCrash = .now }
+        // 바로 또 죽는 페이지를 끝없이 다시 열지 않는다.
+        if let last = tab.lastCrash, Date.now.timeIntervalSince(last) < 30 {
+            tab.loadError = "이 페이지가 반복해서 중단되었습니다."
+        } else {
+            webView.reload()
+        }
+    }
+}
+
+// MARK: - 창, 알림, 권한
+
+extension TabStore: WKUIDelegate {
     func webView(
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        let opener = tab(for: webView)
-        let popup = attach(WKWebView(frame: container.bounds, configuration: configuration), owner: opener?.owner)
-        if let session = opener?.owner { session.currentTab = popup } else { select(popup) }
+        guard let opener = tab(for: webView) else { return nil }
+        let popup = attach(
+            WKWebView(frame: container.bounds, configuration: configuration), profile: opener.profile, owner: opener.owner)
+        if let session = opener.owner {
+            session.currentTab = popup
+        } else if selected === opener {
+            select(popup)
+        }
         return popup.webView
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        if let tab = tab(for: webView) { close(tab) }
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
+    ) async {
+        _ = await dialog(webView, message, frame, buttons: ["확인"], aiResult: "닫음")
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo
+    ) async -> Bool {
+        await dialog(webView, message, frame, buttons: ["확인", "취소"], aiResult: "취소함") != nil
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo
+    ) async -> String? {
+        await dialog(webView, prompt, frame, buttons: ["확인", "취소"], input: defaultText ?? "", aiResult: "취소함")
+    }
+
+    /// 확인을 누르면 입력한 글(입력칸이 없으면 빈 글), 취소하면 nil. AI 탭에서는 항상 취소하고 알린다.
+    private func dialog(
+        _ webView: WKWebView, _ message: String, _ frame: WKFrameInfo, buttons: [String], input: String? = nil,
+        aiResult: String
+    ) async -> String? {
+        guard let tab = tab(for: webView) else { return nil }
+        guard tab.owner == nil, let window = webView.window else {
+            tab.notices.append("알림창(\(aiResult)): \(message.prefix(300))")
+            return nil
+        }
+        if selected !== tab { select(tab) }
+        let alert = NSAlert()
+        alert.messageText = "\(frame.securityOrigin.host)의 메시지"
+        alert.informativeText = String(message.prefix(2000))
+        buttons.forEach { alert.addButton(withTitle: $0) }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        if let input {
+            field.stringValue = input
+            alert.accessoryView = field
+        }
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? {
+        guard let tab = tab(for: webView) else { return nil }
+        guard tab.owner == nil, let window = webView.window else {
+            tab.notices.append("파일 선택창을 막았습니다. 사용자가 직접 골라야 합니다.")
+            return nil
+        }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
+    }
+
+    func webView(
+        _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+        initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+    ) async -> WKPermissionDecision {
+        guard let tab = tab(for: webView), tab.owner == nil else { return .deny }
+        return .prompt
     }
 }

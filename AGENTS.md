@@ -29,7 +29,9 @@
 ## 명령
 - 앱 만들기: `scripts/bundle.sh [debug|release]` → `build/WiBrowser.app`
 - 단위 테스트: `swift test`
-- 실제 앱 검증: `scripts/e2e.py`, 창을 최소화한 상태는 `scripts/e2e.py --minimized`. 먼저 앱을 만들어야 한다. 별도 소켓을 쓰므로 실행 중인 앱과 부딪히지 않는다.
+- 실제 앱 검증: `scripts/e2e.py`, 창을 최소화한 상태는 `scripts/e2e.py --minimized`. 먼저 앱을 만들어야 한다. 별도 폴더와 임시 프로필을 쓰므로 실행 중인 앱과 부딪히지 않는다.
+- 사용자가 앱을 쓰는 중이면 끄지 말고 다른 곳에 만든다: `scripts/bundle.sh debug <경로>/Wi.app`, `WI_APP=<경로>/Wi.app scripts/e2e.py`
+- 화면 캡처: 앱을 `--on-top`으로 띄운다. 가려진 창은 웹페이지가 비어 보인다.
 - 앱 띄우기: `open -g build/WiBrowser.app`
 
 입력, 읽기, 탭 배치를 바꾸면 e2e를 두 조건 모두 돌린다.

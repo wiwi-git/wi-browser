@@ -52,6 +52,7 @@ func add(_ name: String, _ description: String, _ properties: [String: Value], r
         args.text = input["text"]?.stringValue
         args.append = input["append"]?.boolValue
         args.submit = input["submit"]?.boolValue
+        args.action = input["action"]?.stringValue
         let response = await link.call(name, args)
         return response.isError ? .error(response.text) : .text(response.text)
     }
@@ -74,6 +75,10 @@ await add(
         "ref": ref, "tab": tab, "text": property("string", "넣을 글"),
         "append": property("boolean", "기존 내용 뒤에 붙이기"), "submit": property("boolean", "입력 후 Enter"),
     ], required: ["ref", "text"])
+
+await add(
+    "tabs", "이 연결이 연 탭을 보거나 닫는다. 사용자의 탭은 보이지 않는다.",
+    ["action": ["type": "string", "enum": ["list", "close"]], "tab": tab], required: ["action"])
 
 try await server.start(transport: StdioTransport())
 try await server.waitUntilFinished()

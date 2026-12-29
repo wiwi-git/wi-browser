@@ -23,6 +23,7 @@ public struct ToolArguments: Codable, Sendable {
     public var text: String?
     public var append: Bool?
     public var submit: Bool?
+    public var action: String?
 
     public init() {}
 }

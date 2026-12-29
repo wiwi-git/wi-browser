@@ -1,0 +1,65 @@
+import AppKit
+
+@MainActor
+enum MainMenu {
+    private struct Item {
+        var title: String
+        var action: Selector
+        var key = ""
+        var shift = false
+        var target: AnyObject?
+    }
+
+    static func make(_ browser: BrowserWindow) -> NSMenu {
+        func own(_ title: String, _ action: Selector, _ key: String = "", shift: Bool = false) -> Item {
+            Item(title: title, action: action, key: key, shift: shift, target: browser)
+        }
+        let menu = NSMenu()
+        add(menu, "wi-browser", [
+            Item(title: "wi-browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
+            Item(title: "wi-browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
+        ])
+        add(menu, "파일", [
+            own("새 탭", #selector(BrowserWindow.newTab), "t"),
+            own("새 AI 프로필 탭", #selector(BrowserWindow.newAITab), "t", shift: true),
+            own("주소 입력", #selector(BrowserWindow.focusAddress), "l"),
+            own("탭 닫기", #selector(BrowserWindow.closeTab), "w"),
+        ])
+        add(menu, "편집", [
+            Item(title: "실행 취소", action: Selector(("undo:")), key: "z"),
+            Item(title: "다시 실행", action: Selector(("redo:")), key: "z", shift: true),
+            Item(title: "잘라내기", action: #selector(NSText.cut(_:)), key: "x"),
+            Item(title: "복사", action: #selector(NSText.copy(_:)), key: "c"),
+            Item(title: "붙여넣기", action: #selector(NSText.paste(_:)), key: "v"),
+            Item(title: "전체 선택", action: #selector(NSText.selectAll(_:)), key: "a"),
+            own("페이지에서 찾기", #selector(BrowserWindow.openFind), "f"),
+            own("다음 찾기", #selector(BrowserWindow.findNext), "g"),
+            own("이전 찾기", #selector(BrowserWindow.findPrevious), "g", shift: true),
+        ])
+        add(menu, "보기", [
+            own("뒤로", #selector(BrowserWindow.back), "["),
+            own("앞으로", #selector(BrowserWindow.forward), "]"),
+            own("새로고침", #selector(BrowserWindow.reload), "r"),
+            own("확대", #selector(BrowserWindow.zoomIn), "="),
+            own("축소", #selector(BrowserWindow.zoomOut), "-"),
+            own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
+            own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
+        ])
+        add(menu, "윈도우", [
+            Item(title: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"),
+            own("다음 탭", #selector(BrowserWindow.nextTab), "]", shift: true),
+            own("이전 탭", #selector(BrowserWindow.previousTab), "[", shift: true),
+        ])
+        return menu
+    }
+
+    private static func add(_ main: NSMenu, _ title: String, _ items: [Item]) {
+        let menu = NSMenu(title: title)
+        for item in items {
+            let entry = menu.addItem(withTitle: item.title, action: item.action, keyEquivalent: item.key)
+            entry.target = item.target
+            entry.keyEquivalentModifierMask = item.shift ? [.command, .shift] : .command
+        }
+        main.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
+    }
+}

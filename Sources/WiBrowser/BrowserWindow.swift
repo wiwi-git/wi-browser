@@ -1,77 +1,97 @@
 import AppKit
+import Observation
+import SwiftUI
 import WebKit
 
-/// 0단계의 최소 창: 탭 버튼, 주소창, 웹페이지.
-@MainActor
-final class BrowserWindow: NSObject, NSTextFieldDelegate {
-    let window: NSWindow
-    private let store: TabStore
-    private let tabBar = NSStackView()
-    private let address = NSTextField()
+/// 창과, 메뉴와 버튼이 부르는 동작.
+@MainActor @Observable
+final class BrowserWindow: NSObject {
+    let store: TabStore
+    @ObservationIgnored let window: NSWindow
+    var showsSidebar = true
+    var showsFind = false
+    var findText = ""
+    var findMissed = false
+    /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
+    private(set) var addressFocus = 0
+    private(set) var findFocus = 0
 
     init(store: TabStore) {
         self.store = store
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 820),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
+            defer: false)
         super.init()
         window.title = "wi-browser"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 640, height: 400)
+        let host = NSHostingView(rootView: BrowserView(browser: self))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        window.contentView = host
         window.center()
-
-        address.placeholderString = "주소 입력"
-        address.target = self
-        address.action = #selector(go)
-        address.cell?.sendsActionOnEndEditing = false
-        let bar = NSStackView(views: [
-            button("chevron.left", "뒤로", #selector(back)), button("chevron.right", "앞으로", #selector(forward)),
-            button("arrow.clockwise", "새로고침", #selector(reload)), address,
-            button("plus", "새 탭", #selector(newTab)),
-        ])
-        tabBar.spacing = 6
-        tabBar.setClippingResistancePriority(.defaultLow, for: .horizontal)
-        let root = NSStackView(views: [tabBar, bar, store.container])
-        root.orientation = .vertical
-        root.alignment = .leading
-        root.spacing = 6
-        root.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 0, right: 0)
-        window.contentView = root
-        for view in [bar, store.container] { view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true }
-        bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
-        tabBar.edgeInsets = bar.edgeInsets
-        store.container.setContentHuggingPriority(.defaultLow, for: .vertical)
-        store.onChange = { [weak self] in self?.refresh() }
+        window.setFrameAutosaveName("main")
     }
 
-    private func button(_ symbol: String, _ label: String, _ action: Selector) -> NSButton {
-        NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: self, action: action)
+    private var page: WKWebView? { store.selected?.webView }
+
+    func go(_ text: String) {
+        guard let tab = store.selected, let url = AddressInput.url(from: text) else { return NSSound.beep() }
+        tab.loadError = nil
+        tab.webView.load(URLRequest(url: url))
+        window.makeFirstResponder(tab.webView)
     }
 
-    private func refresh() {
-        tabBar.setViews(
-            store.tabs.map { tab in
-                let button = NSButton(title: tab.label, target: self, action: #selector(pick(_:)))
-                button.tag = tab.id
-                button.setButtonType(.pushOnPushOff)
-                button.state = tab === store.selected ? .on : .off
-                return button
-            }, in: .leading)
-        if address.currentEditor() == nil { address.stringValue = store.selected?.webView.url?.absoluteString ?? "" }
+    @objc func newTab() {
+        store.open(nil, select: true)
+        addressFocus += 1
+    }
+    @objc func newAITab() {
+        store.open(nil, profile: .ai, select: true)
+        addressFocus += 1
+    }
+    @objc func closeTab() { if let tab = store.selected { store.close(tab) } }
+    @objc func focusAddress() { addressFocus += 1 }
+    @objc func toggleSidebar() { showsSidebar.toggle() }
+    @objc func back() { page?.goBack() }
+    @objc func forward() { page?.goForward() }
+    @objc func reload() {
+        guard let tab = store.selected else { return }
+        // 열지 못한 페이지는 새로고침할 문서가 없으므로 주소를 다시 연다.
+        if tab.loadError != nil, let url = tab.shownURL { tab.webView.load(URLRequest(url: url)) } else { tab.webView.reload() }
+        tab.loadError = nil
+    }
+    @objc func stop() { page?.stopLoading() }
+    @objc func zoomIn() { page.map { $0.pageZoom = min($0.pageZoom * 1.1, 3) } }
+    @objc func zoomOut() { page.map { $0.pageZoom = max($0.pageZoom / 1.1, 0.5) } }
+    @objc func zoomReset() { page?.pageZoom = 1 }
+    @objc func nextTab() { step(1) }
+    @objc func previousTab() { step(-1) }
+    private func step(_ offset: Int) {
+        let tabs = store.tabs
+        guard let index = tabs.firstIndex(where: { $0 === store.selected }) else { return }
+        store.select(tabs[(index + offset + tabs.count) % tabs.count])
     }
 
-    @objc private func pick(_ sender: NSButton) {
-        if let tab = store.tabs.first(where: { $0.id == sender.tag }) { store.select(tab) }
+    @objc func openFind() {
+        showsFind = true
+        findFocus += 1
     }
-    @objc private func go() {
-        guard let url = try? PolicyGate.checkedURL(address.stringValue) else { return NSSound.beep() }
-        store.selected?.webView.load(URLRequest(url: url))
-        window.makeFirstResponder(store.selected?.webView)
+    @objc func findNext() { Task { await find() } }
+    @objc func findPrevious() { Task { await find(backwards: true) } }
+    func closeFind() {
+        showsFind = false
+        findMissed = false
+        window.makeFirstResponder(page)
     }
-    @objc private func back() { store.selected?.webView.goBack() }
-    @objc private func forward() { store.selected?.webView.goForward() }
-    @objc private func reload() { store.selected?.webView.reload() }
-    @objc private func newTab() {
-        store.open(nil, owner: nil, select: true)
-        window.makeFirstResponder(address)
+    func find(backwards: Bool = false) async {
+        guard let page, !findText.isEmpty else { return }
+        let configuration = WKFindConfiguration()
+        configuration.backwards = backwards
+        configuration.wraps = true
+        findMissed = (try? await page.find(findText, configuration: configuration))?.matchFound != true
     }
 }

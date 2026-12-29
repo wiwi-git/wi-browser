@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """앱과 브리지를 실제로 띄워 0단계 기준을 검사한다.
 
-사용법: scripts/e2e.py [--minimized]
-사용자가 쓰는 앱과 부딪히지 않도록 별도 소켓을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
+사용법: [WI_APP=앱 경로] scripts/e2e.py [--minimized]
+사용자가 쓰는 앱과 부딪히지 않도록 별도 폴더와 임시 프로필을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
 """
 import http.server, json, os, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "build/WiBrowser.app/Contents/MacOS"
+APP = Path(os.environ.get("WI_APP", ROOT / "build/WiBrowser.app")) / "Contents/MacOS"
 events, failures = [], []
 
 
@@ -86,7 +86,7 @@ def ref(text, name):
     return m.group(1) if m else "없음"
 
 
-def run(m, port):
+def run(m, port, folder):
     url = f"http://127.0.0.1:{port}/index.html"
     before = desktop()
     page, _ = m.call("navigate", url=url)
@@ -129,8 +129,19 @@ def run(m, port):
     m.call("click", ref=ref(page, "가려질 버튼"))
     check("가린 요소를 닫고 클릭", event("under").get("trusted") is True, events)
 
+    out, _ = m.call("click", ref=ref(page, "확인창 열기"))
+    check("AI 탭의 확인창은 취소하고 알림", event("ask").get("value") == "false" and "정말 삭제할까요?" in out, (out, events))
+    out, _ = m.call("click", ref=ref(page, "파일 받기"))
+    check("AI 탭의 다운로드 막음", "다운로드를 막았습니다" in out and not os.path.exists(folder + "/downloads"), out)
+
     out, _ = m.call("click", ref=ref(page, "새 창 링크"))
     check("새 창 따라가기", "새 창 내용" in out, out)
+    out, _ = m.call("tabs", action="list")
+    check("탭 목록", len(re.findall(r"^탭 \d+", out, re.M)) == 2 and "(현재)" in out, out)
+    out, _ = m.call("tabs", action="close")
+    check("탭 닫기", len(re.findall(r"^탭 \d+", out, re.M)) == 1, out)
+    out, err = m.call("snapshot", tab=1)
+    check("사용자 탭은 AI에게 안 보임", err and "no_tab" in out, out)
     m.call("navigate", url=url)
     out, err = m.call("click", ref="e999")
     check("없는 ref 거절", err and "stale_ref" in out, out)
@@ -146,18 +157,19 @@ def run(m, port):
 
 def main():
     folder = tempfile.mkdtemp(prefix="wi")
-    env = dict(os.environ, WI_BROWSER_SOCKET=folder + "/s")
+    env = dict(os.environ, WI_BROWSER_TEST_DIR=folder)
+    socket = folder + "/control.sock"
     app = subprocess.Popen([APP / "WiBrowser", *sys.argv[1:]], env=env, stderr=subprocess.DEVNULL)
     bridge = None
     try:
         for _ in range(100):
-            if os.path.exists(folder + "/s"):
+            if os.path.exists(socket):
                 break
             time.sleep(0.1)
         time.sleep(0.5)
         bridge = MCP(env)
         start = time.time()
-        run(bridge, serve())
+        run(bridge, serve(), folder)
         print(f"{time.time() - start:.1f}초, 실패 {len(failures)}개")
     finally:
         if bridge:

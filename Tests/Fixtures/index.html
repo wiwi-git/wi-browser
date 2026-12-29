@@ -7,6 +7,7 @@
 <div id="editor" contenteditable aria-label="메모" style="border:1px solid;padding:8px;margin:8px 0">기존 메모</div>
 <button id="load">상품 불러오기</button> <button id="modal">안내 열기</button> <button id="under">가려질 버튼</button>
 <a id="popup" href="popup.html" target="_blank">새 창 링크</a>
+<button id="ask">확인창 열기</button> <a id="file" href="report.bin" download>파일 받기</a>
 <div id="result"></div>
 <div style="height:1500px"></div>
 <iframe id="frame" width="420" height="120" style="border:3px solid;padding:7px"></iframe>
@@ -18,6 +19,7 @@ $('frame').src = `http://localhost:${+location.port + 1}/frame.html`;
 $('name').oninput = e => log('name', e, e.target.value);
 $('form').onsubmit = e => { e.preventDefault(); log('submit', e, $('name').value); };
 $('editor').oninput = e => log('editor', e, $('editor').innerText);
+$('ask').onclick = e => { log('ask', e, String(confirm('정말 삭제할까요?'))); };
 $('under').onclick = e => log('under', e);
 $('load').onclick = e => {
   log('load', e);
