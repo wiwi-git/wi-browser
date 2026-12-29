@@ -83,7 +83,7 @@ closed shadow DOM은 월드 설정으로 읽는다([ADR 0003](adr/0003-closed-sh
 
 AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘T로 연 탭에서 직접 로그인한다. 쿠키는 공유되지만 그 탭 자체는 AI에게 보이지 않는다.
 
-사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
+사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐과 확인받은 권한은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에, 끈 목록은 `extensions-lists-off.json`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
 
 ## 테스트용 실행
 `WI_BROWSER_TEST_DIR`을 주면 소켓, 탭, 권한, 방문 기록, 북마크, AI 작업 기록, 다운로드, 확장을 그 폴더에 두고 쿠키는 메모리에만 둔다. 광고 목록은 자동으로 받지 않는다(Xcode에서 실행할 때도 그렇다). 재실행을 시험할 때만 `WI_BROWSER_TEST_STORE`에 UUID를 줘 별도 저장소를 쓴다.

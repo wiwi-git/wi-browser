@@ -22,7 +22,11 @@ public struct AppPaths: Sendable {
     public var permissions: String { support + "/permissions.json" }
     public var activity: String { support + "/activity" }
     public var tabs: String { support + "/tabs.json" }
+    /// 확장마다 폴더 하나.
     public var extensions: String { support + "/extensions" }
+    public var extensionList: String { support + "/extensions.json" }
+    public var disabledFilterLists: String { support + "/extensions-lists-off.json" }
+    public func filterList(_ id: String) -> String { support + "/extensions-\(id).txt" }
     public var history: String { support + "/history.json" }
     public var bookmarks: String { support + "/bookmarks.json" }
 

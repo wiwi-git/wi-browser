@@ -56,7 +56,7 @@ final class TabStore {
     /// 확장의 설정 화면. WebKit이 준 설정으로만 열린다.
     func openExtensionPage(_ url: URL, _ configuration: WKWebViewConfiguration, select: Bool) -> Tab {
         let tab = attach(configuration, .personal, userRules)
-        tab.isExtensionPage = true
+        tab.usesExtensionConfiguration = true
         if select { self.select(tab) }
         tab.webView.load(URLRequest(url: url))
         return tab
@@ -64,6 +64,7 @@ final class TabStore {
 
     func openPopup(from opener: Tab, _ configuration: WKWebViewConfiguration) -> Tab {
         let popup = attach(configuration, opener.profile, opener.rules.rulesForPopup())
+        popup.usesExtensionConfiguration = opener.usesExtensionConfiguration
         opener.rules.didOpen(popup: popup, from: opener)
         return popup
     }
@@ -147,7 +148,7 @@ final class TabStore {
         // 복원하기 전에 저장하면 지난 탭을 잃는다.
         guard isRestored else { return }
         // 확장의 페이지는 주소가 켤 때마다 바뀌어 다시 열 수 없다.
-        let mine = tabs.filter { $0.rules.belongsToUser && !$0.isExtensionPage }
+        let mine = tabs.filter { $0.rules.belongsToUser && !$0.usesExtensionConfiguration }
         archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0))
         history.save()
     }
@@ -162,9 +163,11 @@ final class TabStore {
 
     func restore() {
         isRestored = true
+        // 복원하기 전에 사용자가 연 탭이 있으면 보던 것을 그대로 둔다.
+        let isFirst = tabs.isEmpty
         if let saved = archive.read() {
             for item in saved.tabs { attach(configurations[item.profile]!, item.profile, userRules).restore(item) }
-            if !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
+            if isFirst, !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
         }
         if tabs.isEmpty { open(nil, select: true) }
     }

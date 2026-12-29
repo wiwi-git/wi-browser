@@ -8,6 +8,18 @@ struct ExtensionProblem: LocalizedError {
 
 /// 사용자가 고른 확장을 앱의 폴더로 복사하고, 무엇에 접근하는지 읽는다.
 enum ExtensionPackage {
+    /// 확장이 요구한 권한과 사이트. 사용자가 확인한 것을 적어 두고, 켤 때 이만큼만 준다.
+    struct Grant: Codable, Equatable {
+        var permissions: Set<String>
+        var sites: Set<String>
+
+        @MainActor
+        init(_ found: WKWebExtension) {
+            permissions = Set(ExtensionPackage.permissions(found).map(\.rawValue))
+            sites = Set(found.allRequestedMatchPatterns.map(\.string))
+        }
+    }
+
     /// 복사한 뒤 `manifest.json`이 있는 폴더를 돌려준다. 압축 안에 폴더가 한 겹 더 있는 경우가 많다.
     @concurrent
     static func copy(_ source: URL, to target: URL) async throws -> URL {
@@ -16,7 +28,7 @@ enum ExtensionPackage {
         guard files.fileExists(atPath: source.path, isDirectory: &isFolder) else { throw ExtensionProblem("파일이 없습니다.") }
         // 엉뚱한 폴더를 고르면 통째로 복사하지 않도록 먼저 본다.
         guard !isFolder.boolValue || files.fileExists(atPath: source.appending(path: "manifest.json").path) else { throw notExtension }
-        guard try size(of: source) < 200_000_000 else { throw ExtensionProblem("확장 프로그램이라기에는 너무 큽니다.") }
+        guard try size(of: source) < limit else { throw tooBig }
         if isFolder.boolValue { try files.copyItem(at: source, to: target) } else { try unzip(source, to: target) }
 
         // 확장 밖의 파일을 가리키는 링크로 사용자의 파일을 읽지 못하게 한다.
@@ -30,6 +42,9 @@ enum ExtensionPackage {
     }
 
     private static let notExtension = ExtensionProblem("확장 프로그램이 아닙니다. manifest.json이 든 폴더나 zip을 고르세요.")
+
+    private static let tooBig = ExtensionProblem("확장 프로그램이라기에는 너무 큽니다.")
+    private static let limit = 200_000_000
 
     private static func size(of source: URL) throws -> Int {
         let key = URLResourceKey.fileSizeKey
@@ -53,7 +68,12 @@ enum ExtensionPackage {
         process.arguments = ["-x", "-k", source.path, target.path]
         process.standardError = FileHandle.nullDevice
         try process.run()
-        process.waitUntilExit()
+        // 작은 zip도 풀면 디스크를 채울 만큼 커질 수 있다. 적힌 크기는 믿을 수 없어 푸는 동안 잰다.
+        while process.isRunning {
+            usleep(20_000)
+            if (try? size(of: target)) ?? 0 >= limit { process.terminate() }
+        }
+        guard try size(of: target) < limit else { throw tooBig }
         guard process.terminationStatus == 0 else { throw ExtensionProblem("압축을 풀 수 없습니다. zip 파일인지 확인하세요.") }
     }
 

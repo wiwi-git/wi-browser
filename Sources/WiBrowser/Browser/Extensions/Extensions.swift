@@ -18,6 +18,8 @@ final class Extensions: NSObject {
         var hasOptions = false
         var loadError: String?
         var isBuiltIn: Bool { id == AdBlock.id }
+        /// 추가할 때 사용자가 확인한 것. 앱에 든 확장이나 이것을 적기 전에 추가한 확장이면 nil이다.
+        fileprivate var granted: ExtensionPackage.Grant?
     }
     /// 추가하기 전에 사용자에게 보여 줄 확장. 본 것과 추가되는 것이 같도록 이미 복사해 둔 것이다.
     struct Candidate: Identifiable {
@@ -26,11 +28,13 @@ final class Extensions: NSObject {
         let version: String
         let summary: String
         let access: [String]
+        fileprivate let granted: ExtensionPackage.Grant
         fileprivate let folder: URL
     }
     private struct Saved: Codable {
         var id: String
         var isEnabled: Bool
+        var granted: ExtensionPackage.Grant?
     }
 
     private(set) var items: [Item] = []
@@ -40,6 +44,12 @@ final class Extensions: NSObject {
 
     let adBlock: AdBlockUpdater
     @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private let refreshesByItself: Bool
+    @ObservationIgnored private var isStarted = false
+    /// 광고 차단의 파일을 바꾼 횟수. 읽는 도중에 바뀌었는지 안다.
+    @ObservationIgnored private var swaps = 0
+    /// 사용자가 방금 누른 확장과 탭. 이때만 확장의 창을 띄운다.
+    @ObservationIgnored private var pressed: (id: String, tab: Tab, date: Date)?
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: PrivateFile<[Saved]>
     @ObservationIgnored private var controllers: [Profile: WKWebExtensionController] = [:]
@@ -47,11 +57,21 @@ final class Extensions: NSObject {
     @ObservationIgnored private var contexts: [String: [Profile: WKWebExtensionContext]] = [:]
     private var root: URL { URL(filePath: paths.extensions) }
 
-    init(paths: AppPaths) {
+    /// 테스트에서는 광고 목록을 스스로 받지 않는다.
+    init(paths: AppPaths, refreshesByItself: Bool? = nil) {
         self.paths = paths
+        self.refreshesByItself = refreshesByItself ?? !paths.isTest
         adBlock = AdBlockUpdater(paths: paths, folder: URL(filePath: paths.extensions).appending(path: AdBlock.id, directoryHint: .isDirectory))
-        file = PrivateFile(path: paths.extensions + ".json", paths: paths)
+        file = PrivateFile(path: paths.extensionList, paths: paths)
         super.init()
+        adBlock.isNeeded = { [weak self] in self?.items.contains { $0.isBuiltIn && $0.isEnabled } == true }
+        adBlock.swap = { [weak self] replace in
+            guard let self else { return }
+            unload(AdBlock.id)
+            replace()
+            swaps += 1
+            await load(AdBlock.id)
+        }
     }
 
     /// 웹뷰를 만들기 전에 불러야 한다.
@@ -71,49 +91,48 @@ final class Extensions: NSObject {
     // MARK: 시작과 저장
 
     /// 저장된 확장을 켠다. 첫 페이지의 광고도 막으려면 탭을 열기 전에 불러야 한다.
+    /// 확장 하나가 멈춰도 탭과 AI까지 막지 않도록 `limit`이 지나면 돌아오고, 남은 것은 뒤에서 마저 켠다.
+    func start(within limit: Duration) async {
+        let (finished, signal) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await start()
+            signal.finish()
+        }
+        Task {
+            try? await Task.sleep(for: limit)
+            signal.finish()
+        }
+        for await _ in finished {}
+    }
+
     func start() async {
+        guard !isStarted else { return }
+        isStarted = true
         var saved = file.read() ?? []
         if !saved.contains(where: { $0.id == AdBlock.id }) { saved.insert(Saved(id: AdBlock.id, isEnabled: true), at: 0) }
         // 기다리는 동안 추가한 확장이 지난 목록을 덮어쓰지 않도록 먼저 채운다.
-        items = saved.map { Item(id: $0.id, name: "확장 프로그램", isEnabled: $0.isEnabled) } + items
-        removeLeftovers()
-        if let files = await adBlock.newFiles() { await replaceAdBlock(with: files) }
+        items = saved.map { Item(id: $0.id, name: "확장 프로그램", isEnabled: $0.isEnabled, granted: $0.granted) } + items
+        cleanFolder()
+        await adBlock.prepare()
         for (profile, window) in windows {
             controllers[profile]?.didOpenWindow(window)
             controllers[profile]?.didFocusWindow(window)
         }
         for id in items.map(\.id) { await load(id) }
-        guard !paths.isTest else { return }
+        guard refreshesByItself else { return }
         refreshing = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refreshFilters()
+                await self?.adBlock.refresh()
                 try? await Task.sleep(for: .seconds(6 * 3600))
             }
         }
     }
 
-    // MARK: 광고 목록
-
-    private func replaceAdBlock(with files: [String: Data]) async {
-        let isLoaded = contexts[AdBlock.id] != nil
-        unload(AdBlock.id)
-        adBlock.replace(with: files)
-        if isLoaded { await load(AdBlock.id) }
+    private func save() throws {
+        guard file.write(items.map { Saved(id: $0.id, isEnabled: $0.isEnabled, granted: $0.granted) }) else {
+            throw ExtensionProblem("확장 목록을 저장하지 못했습니다. 디스크의 남은 공간을 확인하세요.")
+        }
     }
-
-    /// 목록 하나를 쓰거나 쓰지 않는다. 처음 켜면 받는다.
-    func setList(_ list: FilterList, _ isEnabled: Bool) async {
-        adBlock.setEnabled(list, isEnabled)
-        await refreshFilters()
-    }
-
-    /// 광고 차단이 켜져 있으면 낡은 목록을 새로 받는다. `force`는 사용자가 버튼을 눌렀을 때다.
-    func refreshFilters(force: Bool = false) async {
-        guard force || items.contains(where: { $0.isBuiltIn && $0.isEnabled }) else { return }
-        await adBlock.update(force: force) { await self.replaceAdBlock(with: $0) }
-    }
-
-    private func save() { file.write(items.map { Saved(id: $0.id, isEnabled: $0.isEnabled) }) }
     private func folder(_ id: String) -> URL { root.appending(path: id, directoryHint: .isDirectory) }
     private func update(_ id: String, _ change: (inout Item) -> Void) {
         if let index = items.firstIndex(where: { $0.id == id }) { change(&items[index]) }
@@ -122,8 +141,11 @@ final class Extensions: NSObject {
     // MARK: 켜고 끄기
 
     private func load(_ id: String) async {
+        let swaps = swaps
         do {
             let found = try await WKWebExtension(resourceBaseURL: folder(id))
+            // 읽는 동안 파일을 바꿨으면 바꾼 쪽이 새 파일로 다시 켠다.
+            guard id != AdBlock.id || swaps == self.swaps else { return }
             guard let item = items.first(where: { $0.id == id }) else { return }
             update(id) {
                 $0.name = found.displayName ?? "이름 없는 확장"
@@ -136,18 +158,25 @@ final class Extensions: NSObject {
             guard item.isEnabled, contexts[id] == nil else { return }
             contexts[id] = [:]
             for profile in item.isBuiltIn ? [Profile.personal, .ai] : [.personal] {
+                guard let controller = controllers[profile] else { continue }
                 let context = WKWebExtensionContext(for: found)
                 // 재실행해도 확장의 설정이 이어지게 한다.
                 context.uniqueIdentifier = id
                 // 테스트의 저장하지 않는 프로필을 WebKit은 시크릿 창으로 본다.
                 context.hasAccessToPrivateData = paths.isTest
-                // 추가할 때 사용자가 확인한 것만 허용한다. 나중에 더 요구하는 것은 거절된다.
-                for permission in ExtensionPackage.permissions(found) { context.setPermissionStatus(.grantedExplicitly, for: permission) }
-                for pattern in found.allRequestedMatchPatterns { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
-                try controllers[profile]?.load(context)
+                // 추가할 때 사용자가 확인한 것만 허용한다. 파일이 바뀌어 더 요구하거나 나중에 요구하는 것은 거절된다.
+                let asked = ExtensionPackage.Grant(found), granted = item.granted ?? asked
+                for permission in ExtensionPackage.permissions(found) where granted.permissions.contains(permission.rawValue) {
+                    context.setPermissionStatus(.grantedExplicitly, for: permission)
+                }
+                for pattern in found.allRequestedMatchPatterns where granted.sites.contains(pattern.string) {
+                    context.setPermissionStatus(.grantedExplicitly, for: pattern)
+                }
+                try controller.load(context)
                 contexts[id]?[profile] = context
             }
         } catch {
+            guard id != AdBlock.id || swaps == self.swaps else { return }
             unload(id)
             update(id) { $0.loadError = error.localizedDescription }
         }
@@ -158,11 +187,14 @@ final class Extensions: NSObject {
     }
 
     /// 이미 열린 페이지에는 새로고침해야 적용된다.
-    func setEnabled(_ id: String, _ isEnabled: Bool) async {
+    func setEnabled(_ id: String, _ isEnabled: Bool) async throws {
         update(id) { $0.isEnabled = isEnabled }
-        save()
+        do { try save() } catch {
+            update(id) { $0.isEnabled = !isEnabled }
+            throw error
+        }
         if isEnabled { await load(id) } else { unload(id) }
-        if id == AdBlock.id, isEnabled, !paths.isTest { Task { await refreshFilters() } }
+        if id == AdBlock.id, isEnabled, refreshesByItself { Task { await adBlock.refresh() } }
     }
 
     // MARK: 추가와 삭제
@@ -177,25 +209,34 @@ final class Extensions: NSObject {
             let found = try await WKWebExtension(resourceBaseURL: folder)
             return Candidate(
                 id: id, name: found.displayName ?? "이름 없는 확장", version: found.displayVersion ?? "",
-                summary: found.displayDescription ?? "", access: ExtensionPackage.access(found), folder: folder)
+                summary: found.displayDescription ?? "", access: ExtensionPackage.access(found),
+                granted: ExtensionPackage.Grant(found), folder: folder)
         } catch {
             try? FileManager.default.removeItem(at: staging)
             throw error
         }
     }
 
-    /// 확인하는 중에 앱이 꺼져 남은 것을 치운다.
-    private func removeLeftovers() {
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where name.hasPrefix("staging-") {
-            try? FileManager.default.removeItem(at: root.appending(path: name))
+    /// 확인하는 중에 앱이 꺼져 남은 것을 치운다. 목록이 깨져 이름을 잃은 확장은 꺼진 채로 되살려, 사용자가 다시 켜거나 지울 수 있게 한다.
+    private func cleanFolder() {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
+            if name.hasPrefix("staging-") {
+                try? FileManager.default.removeItem(at: root.appending(path: name))
+            } else if UUID(uuidString: name) != nil, !items.contains(where: { $0.id == name }) {
+                items.append(Item(id: name, name: "확장 프로그램", isEnabled: false))
+            }
         }
     }
 
     func add(_ candidate: Candidate) async throws {
+        defer { discard(candidate) }
         try FileManager.default.moveItem(at: candidate.folder, to: folder(candidate.id))
-        discard(candidate)
-        items.append(Item(id: candidate.id, name: candidate.name, isEnabled: true))
-        save()
+        items.append(Item(id: candidate.id, name: candidate.name, isEnabled: true, granted: candidate.granted))
+        do { try save() } catch {
+            items.removeAll { $0.id == candidate.id }
+            try? FileManager.default.removeItem(at: folder(candidate.id))
+            throw error
+        }
         await load(candidate.id)
     }
 
@@ -204,18 +245,19 @@ final class Extensions: NSObject {
     }
 
     /// 확장과, 확장이 저장한 설정을 지운다.
-    func remove(_ id: String) async {
+    func remove(_ id: String) async throws {
         guard id != AdBlock.id, let item = items.first(where: { $0.id == id }) else { return }
         unload(id)
-        items.removeAll { $0.id == item.id }
-        save()
         // 꺼져 있던 확장도 지워야 하므로 돌고 있는 것이 아니라 저장된 기록에서 찾는다.
         let types = WKWebExtensionController.allExtensionDataTypes
         if let controller = controllers[.personal] {
             let records = await controller.dataRecords(ofTypes: types).filter { $0.uniqueIdentifier == id }
             await controller.removeData(ofTypes: types, from: records)
         }
-        try? FileManager.default.removeItem(at: folder(id))
+        // 지우지 못하면 목록에 남겨 다시 지울 수 있게 한다.
+        if FileManager.default.fileExists(atPath: folder(id).path) { try FileManager.default.removeItem(at: folder(id)) }
+        items.removeAll { $0.id == item.id }
+        try save()
     }
 
     // MARK: 버튼과 설정
@@ -224,6 +266,7 @@ final class Extensions: NSObject {
 
     /// 툴바에서 고른 확장의 버튼을 누른 것으로 한다.
     func run(_ id: String, in tab: Tab) {
+        pressed = (id, tab, .now)
         contexts[id]?[tab.profile]?.performAction(for: windows[tab.profile]?.handle(tab))
     }
 
@@ -250,7 +293,13 @@ final class Extensions: NSObject {
         windows[tab.profile]?.forget(tab)
     }
     func didSelect(_ tab: Tab) { notify(tab) { $0.didActivateTab($1, previousActiveTab: nil) } }
-    func didChange(_ tab: Tab) { notify(tab) { $0.didChangeTabProperties([.URL, .title, .loading], for: $1) } }
+    /// 바뀐 것만 알린다. 그대로인 값을 알리면 확장이 같은 페이지를 여러 번 다룬다.
+    func didChange(_ tab: Tab) {
+        notify(tab) {
+            let changed = $1.takeChanges()
+            if !changed.isEmpty { $0.didChangeTabProperties(changed, for: $1) }
+        }
+    }
 
     private func notify(_ tab: Tab, _ body: (WKWebExtensionController, ExtensionTab) -> Void) {
         guard let controller = controllers[tab.profile], let handle = windows[tab.profile]?.handle(tab) else { return }
@@ -286,6 +335,13 @@ extension Extensions: WKWebExtensionControllerDelegate {
     func webExtensionController(
         _ controller: WKWebExtensionController, presentActionPopup action: WKWebExtension.Action, for context: WKWebExtensionContext
     ) async throws {
+        // 확장이 스스로 띄우면 승인을 묻는 화면을 가리거나 흉내 낼 수 있다. 사용자가 누른 것에만 한 번 답한다.
+        guard let pressed, pressed.id == context.uniqueIdentifier, pressed.tab === store?.selected, Date.now.timeIntervalSince(pressed.date) < 10 else {
+            // 준비해 둔 창을 버리지 않으면 WebKit은 떠 있는 것으로 알고 다음 누름을 무시할 수 있다.
+            action.closePopup()
+            throw ExtensionProblem("사용자가 버튼을 누를 때만 창을 띄울 수 있습니다.")
+        }
+        self.pressed = nil
         if let popover = action.popupPopover { showPopup(popover) }
     }
 }

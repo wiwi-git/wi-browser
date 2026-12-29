@@ -5,10 +5,24 @@ import WebKit
 final class ExtensionTab: NSObject, WKWebExtensionTab {
     private weak var tab: Tab?
     private weak var owner: ExtensionWindow?
+    /// 확장에 마지막으로 알린 값.
+    private var told: (url: URL?, title: String, isLoading: Bool)
 
     init(_ tab: Tab, _ owner: ExtensionWindow) {
         self.tab = tab
+        told = (tab.url, tab.title, tab.isLoading)
         self.owner = owner
+    }
+
+    /// 지난번 알린 뒤에 바뀐 것.
+    func takeChanges() -> WKWebExtension.TabChangedProperties {
+        guard let tab else { return [] }
+        var changed: WKWebExtension.TabChangedProperties = []
+        if told.url != tab.url { changed.insert(.URL) }
+        if told.title != tab.title { changed.insert(.title) }
+        if told.isLoading != tab.isLoading { changed.insert(.loading) }
+        told = (tab.url, tab.title, tab.isLoading)
+        return changed
     }
 
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { owner }

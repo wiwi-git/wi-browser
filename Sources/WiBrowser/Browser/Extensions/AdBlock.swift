@@ -39,23 +39,29 @@ enum AdBlock {
     static func files(_ lists: [String]) async throws -> [String: Data] {
         let found = FilterRules(lists), selectors = selectors + found.selectors
         let rules = rules + found.rules(from: rules.count + 1)
-        // 하나가 잘못돼도 나머지는 살도록 따로 적는다.
-        let css = selectors.map { selector in
-            // 쉼표로 묶은 것은 앞의 조건이 모두에 걸리게 감싼다.
-            "html:not([AD_OFF]) \(selector.contains(",") ? ":is(\(selector))" : selector) { display: none !important; }\n"
-        }.joined()
+        // 어느 사이트에선가 숨기지 말라고 한 것만 따로 둔다. 나머지까지 옮기면 그런 사이트에서 광고가 잠깐 보이고 느려진다.
+        let disputed = Set(found.siteExceptions.values.joined()), plain = found.withoutCommon.union(found.withoutHiding)
+        func css(_ selectors: [String]) -> Data { named(selectors.map(hiding).joined(separator: "\n")) }
         let sites: [String: Any] = [
-            "all": selectors, "hide": found.siteSelectors, "show": found.siteExceptions.mapValues { $0.sorted() }, "none": found.withoutCommon.sorted(),
+            "disputed": selectors.filter(disputed.contains), "bySite": found.siteSelectors, "exceptions": found.siteExceptions.mapValues { $0.sorted() },
+            "withoutCommon": found.withoutCommon.sorted(), "withoutHiding": found.withoutHiding.sorted(),
+            "hiding": hiding("SELECTOR"), "hidingGroup": hiding("SELECTOR,").replacing("SELECTOR,", with: "SELECTOR"),
         ]
         // 웹페이지가 이 이름을 알면 숨긴 것을 모두 되살릴 수 있어 만들 때마다 바꾼다.
         let name = "data-" + UUID().uuidString.prefix(8).lowercased()
         func named(_ text: String) -> Data { Data(text.replacing("AD_OFF", with: name).utf8) }
         return [
-            "manifest.json": try json(manifest(except: found.withoutCommon.union(found.siteExceptions.keys).sorted())), "rules.json": try json(rules),
-            "hide.css": named(css), "sites.json": try json(sites),
-            "content.js": named(content), "background.js": named(background),
+            "manifest.json": try json(manifest(plain: plain.sorted(), disputed: plain.union(found.siteExceptions.keys).sorted())),
+            "rules.json": try json(rules), "hide.css": css(selectors.filter { !disputed.contains($0) }), "disputed.css": css(selectors.filter(disputed.contains)),
+            "sites.json": named(String(decoding: try json(sites), as: UTF8.self)),
+            "hosts.js": Data(hostScript.utf8), "content.js": named(content), "background.js": Data(background.utf8),
             "popup.html": Data(popup.utf8), "popup.js": Data(popupScript.utf8),
         ]
+    }
+
+    /// 규칙 하나. 하나가 잘못돼도 나머지는 살도록 따로 적고, 쉼표로 묶은 것은 앞의 조건이 모두에 걸리게 감싼다.
+    private static func hiding(_ selector: String) -> String {
+        "html:not([AD_OFF]) \(selector.contains(",") ? ":is(\(selector))" : selector) { display: none !important; }"
     }
 
     static func write(_ files: [String: Data], to folder: URL) throws {
@@ -67,17 +73,22 @@ enum AdBlock {
         try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 
-    private static func manifest(except sites: [String]) -> [String: Any] {
-        // 예외가 있는 사이트에서는 background.js가 예외를 뺀 것만 숨긴다.
-        var hide: [String: Any] = ["matches": ["<all_urls>"], "css": ["hide.css"], "run_at": "document_start", "all_frames": true]
-        if !sites.isEmpty { hide["exclude_matches"] = sites.map { "*://*.\($0)/*" } }
+    /// `plain`은 공통으로 숨기지 않을 사이트, `disputed`는 그 밖에 예외가 하나라도 있는 사이트까지. 예외가 있는 사이트에서 남은 것은 background.js가 숨긴다.
+    private static func manifest(plain: [String], disputed: [String]) -> [String: Any] {
+        func hide(_ file: String, except sites: [String]) -> [String: Any] {
+            // css_origin이 없으면 WebKit은 `<!doctype>`이 있는 페이지, 곧 거의 모든 사이트에 적용하지 않는다.
+            var script: [String: Any] = ["matches": ["<all_urls>"], "css": [file], "css_origin": "user", "run_at": "document_start", "all_frames": true]
+            if !sites.isEmpty { script["exclude_matches"] = sites.map { "*://*.\($0)/*" } }
+            return script
+        }
         return [
             "manifest_version": 3, "name": "광고 차단", "version": "1.0",
             "description": "알려진 광고와 추적 서버를 막고, 빈 광고 칸을 숨깁니다.",
             "permissions": ["declarativeNetRequest", "storage", "tabs", "scripting"], "host_permissions": ["<all_urls>"],
             "declarative_net_request": ["rule_resources": [["id": "ads", "enabled": true, "path": "rules.json"]]],
             "content_scripts": [
-                hide, ["matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start", "all_frames": true],
+                hide("hide.css", except: plain), hide("disputed.css", except: disputed),
+                ["matches": ["<all_urls>"], "js": ["hosts.js", "content.js"], "run_at": "document_start", "all_frames": true],
             ],
             "background": ["service_worker": "background.js"],
             "action": ["default_title": "광고 차단", "default_popup": "popup.html"],
@@ -97,14 +108,22 @@ enum AdBlock {
         }
     }
 
+    /// `a.b.c`면 `a.b.c`, `b.c`, `c`. 하위 도메인까지 포함해 견줄 때 쓴다.
+    private static let hostScript = "const withParents = host => host.split('.').map((_, i, all) => all.slice(i).join('.'));"
+
     /// 끈 사이트에서는 숨긴 칸을 다시 보인다. AD_OFF는 만들 때 정하는 이름이다. 프레임 안에서는 바깥 페이지의 사이트를 따른다.
     private static let content = """
         (() => {
           const above = location.ancestorOrigins, top = above && above.length ? above[above.length - 1] : location.origin;
           let host = '';
           try { host = new URL(top).hostname; } catch {}
+          // 개발 중인 화면이나 공유기 설정에는 광고가 없고, 이름이 비슷한 칸만 잘못 숨긴다.
+          if (/^(localhost|\\[::1\\]|.+\\.local|(127|10)(\\.\\d+){3}|192\\.168(\\.\\d+){2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d+){2})$/.test(host)) {
+            document.documentElement.setAttribute('AD_OFF', '');
+            return;
+          }
           chrome.storage.local.get({ off: [] }).then(({ off }) => {
-            if (off.some(h => host === h || host.endsWith('.' + h))) document.documentElement.setAttribute('AD_OFF', '');
+            if (withParents(host).some(h => off.includes(h))) document.documentElement.setAttribute('AD_OFF', '');
             else chrome.runtime.sendMessage({ hide: location.hostname });
           });
         })();
@@ -112,17 +131,19 @@ enum AdBlock {
 
     /// 사이트마다 다른 광고 칸은 그 사이트를 열 때만 숨긴다. 모두 넣으면 모든 페이지가 느려진다.
     private static let background = """
+        importScripts('hosts.js');
         const sites = fetch(chrome.runtime.getURL('sites.json')).then(r => r.json());
         chrome.runtime.onMessage.addListener((message, sender) => {
           if (!message.hide || !sender.tab) return;
           sites.then(all => {
-            const parts = message.hide.split('.'), hosts = parts.map((_, i) => parts.slice(i).join('.'));
+            const hosts = withParents(message.hide), isIn = list => hosts.some(h => list.includes(h));
+            if (isIn(all.withoutHiding)) return;
             const pick = map => hosts.flatMap(h => Object.hasOwn(map, h) ? map[h] : []);
-            const shown = new Set(pick(all.show));
-            const common = shown.size && !hosts.some(h => all.none.includes(h)) ? all.all : [];
-            const found = [...common, ...pick(all.hide)].filter(s => !shown.has(s));
+            const shown = new Set(pick(all.exceptions));
+            const common = shown.size && !isIn(all.withoutCommon) ? all.disputed : [];
+            const found = [...common, ...pick(all.bySite)].filter(s => !shown.has(s));
             if (!found.length) return;
-            const css = found.map(s => `html:not([AD_OFF]) ${s.includes(',') ? `:is(${s})` : s} { display: none !important; }`).join('\\n');
+            const css = found.map(s => (s.includes(',') ? all.hidingGroup : all.hiding).replace('SELECTOR', () => s)).join('\\n');
             chrome.scripting.insertCSS({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, css, origin: 'USER' });
           });
         });
@@ -136,7 +157,7 @@ enum AdBlock {
           button { font: inherit; width: 100%; padding: 6px; }
         </style>
         <h1 id="state">광고 차단</h1><p id="host"></p><button id="toggle" hidden></button>
-        <script src="popup.js"></script></html>
+        <script src="hosts.js"></script><script src="popup.js"></script></html>
         """
 
     private static let popupScript = """
@@ -146,7 +167,7 @@ enum AdBlock {
           let host = '';
           try { const url = new URL(tab.url); if (url.protocol.startsWith('http')) host = url.hostname.replace(/^www\\./, ''); } catch {}
           if (!host) { $('host').textContent = '이 페이지에서는 쓰지 않습니다.'; return; }
-          const covers = h => host === h || host.endsWith('.' + h);
+          const covers = h => withParents(host).includes(h);
           let { off } = await chrome.storage.local.get({ off: [] });
           const draw = () => {
             const isOff = off.some(covers);

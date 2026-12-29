@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenu.make(browser)
         let ready = Task {
             // 복원한 첫 페이지의 광고도 막도록 확장을 먼저 켠다.
-            await store.extensions.start()
+            await store.extensions.start(within: .seconds(8))
             store.restore()
         }
         // 이미 켜진 앱이 있으면 여기서 끝난다. 그 앱이 쓰는 파일과 소켓을 건드리기 전이어야 한다.

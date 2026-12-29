@@ -9,7 +9,8 @@ struct ExtensionsMenu: View {
     var body: some View {
         Menu {
             ForEach(extensions.items.filter(\.isEnabled)) { item in
-                Button(item.name) { browser.runExtension(item.id) }.disabled(!extensions.canRun(item.id, in: browser.store.selected))
+                let canRun = extensions.canRun(item.id, in: browser.store.selected)
+                Button(canRun ? item.name : "\(item.name) (\(item.loadError == nil ? "이 탭에서는 쓸 수 없음" : "켜지 못함"))") { browser.runExtension(item.id) }.disabled(!canRun)
             }
             Divider()
             Button("확장 프로그램 관리…") { browser.openExtensions() }
@@ -49,26 +50,29 @@ struct ExtensionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("확장 프로그램").font(.title2.bold())
-            Text("추가한 확장은 내 탭에서만 돌고 AI 탭에는 들어가지 않습니다. 켜거나 끈 뒤에는 열린 페이지를 새로고침하세요.").foregroundStyle(.secondary)
+            Text("추가한 확장은 내 탭에서만 돌고 AI 탭에는 들어가지 않습니다. 켜거나 끈 뒤에는 열린 페이지를 새로고침하세요. 광고 차단은 적용되기까지 몇 초 걸립니다.").foregroundStyle(.secondary)
             ScrollView { VStack(spacing: 0) { ForEach(extensions.items) { row($0) } } }
             if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Button("확장 추가…") { picks = true }.disabled(isBusy)
                 if isBusy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("닫기") { browser.showsExtensions = false }.keyboardShortcut(.cancelAction)
+                Button("닫기") { browser.showsExtensions = false }.keyboardShortcut(.cancelAction).disabled(isBusy)
             }
         }
         .padding(20).frame(width: 560, height: 440)
         .fileImporter(isPresented: $picks, allowedContentTypes: [.folder, .zip]) { result in
-            if case .success(let url) = result { prepare(url) }
+            switch result {
+            case .success(let url): prepare(url)
+            case .failure(let error): problem = "파일을 고르지 못했습니다. \(error.localizedDescription)"
+            }
         }
         .sheet(item: $candidate) { confirm($0) }
         .confirmationDialog(
             "\(removing?.name ?? "확장")을(를) 지울까요?", isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             presenting: removing
         ) { item in
-            Button("지우기", role: .destructive) { Task { await extensions.remove(item.id) } }
+            Button("지우기", role: .destructive) { work("지우지 못했습니다.") { try await extensions.remove(item.id) } }
             Button("취소", role: .cancel) {}
         } message: { _ in
             Text("이 확장이 저장한 설정도 함께 지워집니다.")
@@ -90,12 +94,12 @@ struct ExtensionsView: View {
                 if item.isBuiltIn { filters }
             }
             Spacer()
-            if item.hasOptions, item.isEnabled { Button("설정") { browser.openExtensionOptions(item.id) } }
+            if item.hasOptions, item.isEnabled { Button("설정") { browser.openExtensionOptions(item.id) }.accessibilityLabel("\(item.name) 설정") }
             if !item.isBuiltIn {
-                Button("지우기", systemImage: "trash") { removing = item }.labelStyle(.iconOnly).buttonStyle(.borderless).help("지우기")
+                Button("\(item.name) 지우기", systemImage: "trash") { removing = item }.labelStyle(.iconOnly).buttonStyle(.borderless).help("지우기").disabled(isBusy)
             }
-            Toggle("\(item.name) 켜기", isOn: .init(get: { item.isEnabled }, set: { on in Task { await extensions.setEnabled(item.id, on) } }))
-                .toggleStyle(.switch).labelsHidden()
+            Toggle("\(item.name) 켜기", isOn: .init(get: { item.isEnabled }, set: { on in work("설정을 바꾸지 못했습니다.") { try await extensions.setEnabled(item.id, on) } }))
+                .toggleStyle(.switch).labelsHidden().disabled(isBusy)
         }
         .padding(.vertical, 10)
     }
@@ -107,14 +111,17 @@ struct ExtensionsView: View {
             DisclosureGroup("광고 목록 \(updater.lists.count)개 중 \(updater.lists.count(where: \.isEnabled))개 사용") {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(updater.lists) { list in
-                        Toggle(isOn: .init(get: { list.isEnabled }, set: { on in Task { await extensions.setList(list, on) } })) {
-                            VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Toggle(isOn: .init(get: { list.isEnabled }, set: { on in Task { await updater.setList(list, on) } })) {
                                 Text(list.source.name).foregroundStyle(.primary)
+                            }.toggleStyle(.checkbox)
+                            // 링크를 체크박스의 이름과 따로 고를 수 있게 밖에 둔다.
+                            Group {
                                 Text(list.date.map { "\($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "아직 받지 않음")
                                 Text(.init("출처: [\(list.source.author)](\(list.source.home)) · [\(list.source.license)](\(list.source.licensePage))"))
                                 if let problem = list.problem { Text(problem).foregroundStyle(.red) }
-                            }
-                        }.toggleStyle(.checkbox)
+                            }.padding(.leading, 20)
+                        }
                     }
                 }.padding(.top, 6)
             }
@@ -122,7 +129,7 @@ struct ExtensionsView: View {
             if let problem = updater.problem { Text(problem).foregroundStyle(.red) }
             HStack(spacing: 6) {
                 Text("앱에 맞는 규칙으로 바꿔 씁니다.")
-                Button(updater.isUpdating ? "받는 중…" : "지금 받기") { Task { await extensions.refreshFilters(force: true) } }.buttonStyle(.link).disabled(updater.isUpdating)
+                Button(updater.isUpdating ? "적용하는 중…" : "지금 받기") { Task { await updater.refresh(force: true) } }.buttonStyle(.link).disabled(updater.isUpdating)
             }
         }
         .font(.caption).foregroundStyle(.secondary)
@@ -156,20 +163,20 @@ struct ExtensionsView: View {
                 }.keyboardShortcut(.cancelAction)
                 Button("추가") {
                     candidate = nil
-                    work { try await extensions.add(item) }
+                    work("추가하지 못했습니다.") { try await extensions.add(item) }
                 }
             }
         }
         .padding(20).frame(width: 440).interactiveDismissDisabled()
     }
 
-    private func prepare(_ url: URL) { work { candidate = try await extensions.prepare(url) } }
+    private func prepare(_ url: URL) { work("추가하지 못했습니다.") { candidate = try await extensions.prepare(url) } }
 
-    private func work(_ body: @escaping () async throws -> Void) {
+    private func work(_ failure: String, _ body: @escaping () async throws -> Void) {
         problem = nil
         isBusy = true
         Task {
-            do { try await body() } catch { problem = "추가하지 못했습니다. \(error.localizedDescription)" }
+            do { try await body() } catch { problem = "\(failure) \(error.localizedDescription)" }
             isBusy = false
         }
     }

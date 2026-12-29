@@ -26,15 +26,21 @@ struct FilterSource: Sendable, Identifiable {
             license: "GPL v3", licensePage: "https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE", minimum: 1_000),
         easyList("china", "중국 (EasyList China)", mirror + "easylistchina.txt"),
         easyList("germany", "독일 (EasyList Germany)", "https://easylist.to/easylistgermany/easylistgermany.txt"),
-        easyList("france", "프랑스 (Liste FR)", mirror + "liste_fr.txt"),
+        FilterSource(
+            id: "france", name: "프랑스 (Liste FR)", url: URL(string: mirror + "liste_fr.txt")!,
+            author: "Liste FR", home: "https://forums.lanik.us/viewforum.php?f=91",
+            license: "CC BY-SA 3.0", licensePage: "https://creativecommons.org/licenses/by-sa/3.0/", minimum: 1_000),
         easyList("spain", "스페인, 중남미 (EasyList Spanish)", mirror + "easylistspanish.txt"),
         easyList("portugal", "브라질, 포르투갈 (EasyList Portuguese)", mirror + "easylistportuguese.txt"),
         easyList("italy", "이탈리아 (EasyList Italy)", mirror + "easylistitaly.txt"),
-        easyList("russia", "러시아, 우크라이나 (RU AdList)", mirror + "ruadlist.txt"),
+        FilterSource(
+            id: "russia", name: "러시아, 우크라이나 (RU AdList)", url: URL(string: mirror + "ruadlist.txt")!,
+            author: "RU AdList", home: "https://forums.lanik.us/viewforum.php?f=102",
+            license: "CC BY 3.0", licensePage: "https://creativecommons.org/licenses/by/3.0/", minimum: 1_000),
     ]
     private static let mirror = "https://easylist-downloads.adblockplus.org/"
 
-    /// EasyList와 그 나라별 목록.
+    /// EasyList와, 머리글에 같은 라이선스를 적은 나라별 목록.
     private static func easyList(_ id: String, _ name: String, _ url: String, minimum: Int = 1_000) -> FilterSource {
         FilterSource(
             id: id, name: name, url: URL(string: url)!, author: "The EasyList authors", home: "https://easylist.to/",
@@ -49,25 +55,30 @@ final class FilterList: Identifiable {
     private static let lifetime: TimeInterval = 4 * 24 * 3600
 
     let source: FilterSource
-    /// 사용자가 이 목록을 쓰는지.
-    var isEnabled = true
+    /// 사용자가 이 목록을 쓰는지. `AdBlockUpdater.setList`로 바꾼다.
+    private(set) var isEnabled: Bool
     private(set) var date: Date?
     private(set) var problem: String?
-    @ObservationIgnored private let path: String
+    @ObservationIgnored let path: String
     @ObservationIgnored var download: @Sendable (URL) async throws -> Data = FilterList.fetch
     @ObservationIgnored var minimum: Int
     @ObservationIgnored private let paths: AppPaths
 
-    init(_ source: FilterSource, paths: AppPaths) {
+    init(_ source: FilterSource, isEnabled: Bool, paths: AppPaths) {
         self.source = source
+        self.isEnabled = isEnabled
         self.paths = paths
         minimum = source.minimum
-        path = paths.extensions + "-\(source.id).txt"
+        path = paths.filterList(source.id)
         date = Self.modified(path)
     }
 
-    var text: String? { try? String(contentsOfFile: path, encoding: .utf8) }
-    var isStale: Bool { date.map { Date.now.timeIntervalSince($0) > Self.lifetime } ?? true }
+    var isStale: Bool { isOlder(than: Self.lifetime) }
+    /// 다른 목록이 낡아 새로 받을 때 함께 받을 만한지. 받는 날을 맞춰 규칙을 바꾸는 횟수를 줄인다.
+    var canJoin: Bool { isOlder(than: 24 * 3600) }
+    private func isOlder(than age: TimeInterval) -> Bool { date.map { Date.now.timeIntervalSince($0) > age } ?? true }
+
+    func use(_ isEnabled: Bool) { self.isEnabled = isEnabled }
 
     /// 새 목록을 받아 보관한다. 받지 못하면 쓰던 것을 그대로 둔다.
     func update() async {

@@ -19,7 +19,7 @@ extension TabEvents: WKNavigationDelegate {
         if isRepeat, action.request.httpMethod == "POST", !tab.rules.allowsResubmission() { return .cancel }
         if action.shouldPerformDownload { return await tab.rules.allowsDownload(url) ? .download : .cancel }
         let clicked = action.navigationType == .linkActivated
-        if tab.isExtensionPage, action.targetFrame?.isMainFrame == true, url.recordable != nil {
+        if tab.usesExtensionConfiguration, action.targetFrame?.isMainFrame != false, url.recordable != nil {
             // 확장의 페이지를 연 웹뷰로는 웹 주소를 열 수 없다.
             store?.open(url, select: true)
             return .cancel
@@ -121,7 +121,12 @@ extension TabEvents: WKUIDelegate {
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        tab(webView).flatMap { store?.openPopup(from: $0, configuration) }?.webView
+        guard let store, let tab = tab(webView) else { return nil }
+        if tab.usesExtensionConfiguration, let url = action.request.url, url.recordable != nil {
+            store.open(url, select: true)
+            return nil
+        }
+        return store.openPopup(from: tab, configuration).webView
     }
 
     /// WebKit이 사기 사이트 경고를 띄웠다. 공개된 알림이 없어 WebKit 내부의 이름을 쓴다.
