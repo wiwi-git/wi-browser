@@ -1,7 +1,7 @@
 /// AI에게 주는 도구의 규격. 앱은 이름을 화면에 쓰고, `wi-mcp`는 이것으로 MCP 도구를 만든다.
 public struct ToolSpec: Sendable {
     public struct Parameter: Sendable {
-        public enum Kind: String, Sendable { case string, integer, number, boolean }
+        public enum Kind: String, Sendable { case string, integer, number, boolean, fields }
         public let name: String
         public let kind: Kind
         public let description: String
@@ -112,5 +112,8 @@ public enum ToolCatalog {
                 .init("x", .number, "ref 대신 시작 좌표"), .init("y", .number),
                 .init("to_x", .number, "to_ref 대신 끝 좌표"), .init("to_y", .number), .tab,
             ]),
+        ToolSpec(
+            "fill_form", title: "폼 채우기", "여러 칸을 한 번에 채우고, 바뀐 부분을 돌려준다. 보내기 버튼은 누르지 않는다.",
+            [.init("fields", .fields, "채울 칸. value는 글, 드롭다운의 항목 이름, 체크 칸은 true나 false", required: true), .tab]),
     ]
 }

@@ -36,6 +36,15 @@ let server = Server(
 func schema(of spec: ToolSpec) -> Value {
     let properties = spec.parameters.map { parameter -> (String, Value) in
         var property: [String: Value] = ["type": .string(parameter.kind.rawValue)]
+        if parameter.kind == .fields {
+            property = [
+                "type": "array",
+                "items": [
+                    "type": "object", "properties": ["ref": ["type": "string"], "value": ["type": "string"]],
+                    "required": ["ref", "value"],
+                ],
+            ]
+        }
         if !parameter.description.isEmpty { property["description"] = .string(parameter.description) }
         if !parameter.choices.isEmpty { property["enum"] = .array(parameter.choices.map { .string($0) }) }
         return (parameter.name, .object(property))
@@ -46,6 +55,15 @@ func schema(of spec: ToolSpec) -> Value {
     ]
 }
 
+/// 형식이 틀린 칸도 빼지 않고 넘겨, 앱이 잘못을 알리게 한다.
+func field(_ value: Value) -> ToolArguments.Field {
+    let object = value.objectValue ?? [:]
+    let text = object["value"].flatMap { value in
+        value.stringValue ?? value.boolValue.map { String($0) } ?? value.intValue.map { String($0) } ?? value.doubleValue.map { String($0) }
+    }
+    return ToolArguments.Field(ref: text == nil ? "" : object["ref"]?.stringValue ?? "", value: text ?? "")
+}
+
 /// 규격에 있는 값만, 규격의 형식일 때 앱에 넘긴다.
 func arguments(for spec: ToolSpec, from input: [String: Value]) -> ToolArguments {
     let values = spec.parameters.compactMap { parameter -> (String, ToolArguments.Value)? in
@@ -54,6 +72,7 @@ func arguments(for spec: ToolSpec, from input: [String: Value]) -> ToolArguments
         case .string: value.stringValue.map { .string($0) }
         case .boolean: value.boolValue.map { .bool($0) }
         case .integer: value.intValue.map { .number(Double($0)) }
+        case .fields: value.arrayValue.map { .fields($0.map(field)) }
         case .number: (value.doubleValue ?? value.intValue.map(Double.init)).map { .number($0) }
         }
         return converted.map { (parameter.name, $0) }

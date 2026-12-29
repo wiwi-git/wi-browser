@@ -199,7 +199,7 @@ enum PageScript {
     };
     let p = spot();
     if (p.error === 'offscreen' || p.error === 'covered') { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = spot(); }
-    return { ...p, tag: el.localName, type: el.type || '', secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(el) };
+    return { ...p, tag: el.localName, type: el.type || '', checked: !!el.checked, secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(el) };
   };
   const boxOf = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
 

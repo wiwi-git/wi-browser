@@ -95,4 +95,35 @@ extension BrowserTests {
         let native = await call(router, session, "click", ["ref": knob, "button": "right"])
         #expect(native.text.contains("기본 메뉴"), "\(native.text)")
     }
+
+    @Test func 폼의_여러_칸을_한_번에_채운다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <form method=post action=/sent><label>이름 <input id=n></label><label>메모 <textarea id=m></textarea></label>
+            <label>배송 <select id=s><option>일반<option>새벽</select></label>
+            <label><input type=checkbox id=a> 선물 포장</label><label><input type=checkbox id=b checked> 문자 알림</label>
+            <label><input type=radio name=r id=r1 checked> 카드</label><label><input type=radio name=r id=r2> 이체</label>
+            <label>비밀번호 <input type=password id=p></label><button>주문</button></form>
+            """, session)
+        func field(_ name: String, _ value: String) throws -> ToolArguments.Field { .init(ref: try ref(page, name), value: value) }
+        let state = "return [n.value, m.value, s.value, a.checked, b.checked, r2.checked, p.value].join('|')"
+        func now() async throws -> String {
+            try await session.currentTab!.webView.callAsyncJavaScript(state, contentWorld: .page) as? String ?? ""
+        }
+        // 비밀번호가 섞이면 아무 칸도 바꾸지 않는다.
+        let secret = await call(router, session, "fill_form", ["fields": [try field("이름", "홍길동"), try field("비밀번호", "x")]])
+        #expect(secret.text.contains("denied"))
+        #expect(try await now() == "||일반|false|true|false|")
+
+        let filled = await call(router, session, "fill_form", ["fields": [
+            try field("이름", "홍길동"), try field("메모", "문 앞 👍"), try field("배송", "새벽"), try field("선물 포장", "true"),
+            try field("문자 알림", "false"), try field("이체", "true"),
+        ]])
+        #expect(try await now() == "홍길동|문 앞 👍|새벽|true|false|true|", "\(filled.text)")
+        #expect(filled.text.contains("홍길동") && !filled.isError)
+        #expect(session.entries.last?.detail == "6칸", "기록에 채운 글을 남기지 않는다")
+
+        let stuck = await call(router, session, "fill_form", ["fields": [try field("이름", "김철수"), try field("배송", "없는 것")]])
+        #expect(stuck.text.contains("no_option") && stuck.text.contains("앞의 1칸"), "\(stuck.text)")
+    }
 }

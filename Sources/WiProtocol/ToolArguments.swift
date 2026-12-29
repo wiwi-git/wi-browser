@@ -1,7 +1,17 @@
 /// 도구에 넘긴 값. 이름은 `ToolCatalog`의 규격과 같다. 형식이 다른 값은 없는 것으로 본다.
 public struct ToolArguments: Codable, Sendable {
+    /// 폼에서 채울 칸 하나.
+    public struct Field: Codable, Sendable, Equatable {
+        public let ref: String
+        public let value: String
+        public init(ref: String, value: String) {
+            self.ref = ref
+            self.value = value
+        }
+    }
+
     public enum Value: Codable, Sendable, Equatable {
-        case bool(Bool), number(Double), string(String)
+        case bool(Bool), number(Double), string(String), fields([Field])
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
@@ -9,8 +19,10 @@ public struct ToolArguments: Codable, Sendable {
                 self = .bool(value)
             } else if let value = try? container.decode(Double.self) {
                 self = .number(value)
+            } else if let value = try? container.decode(String.self) {
+                self = .string(value)
             } else {
-                self = .string(try container.decode(String.self))
+                self = .fields(try container.decode([Field].self))
             }
         }
 
@@ -20,6 +32,7 @@ public struct ToolArguments: Codable, Sendable {
             case .bool(let value): try container.encode(value)
             case .number(let value): try container.encode(value)
             case .string(let value): try container.encode(value)
+            case .fields(let value): try container.encode(value)
             }
         }
     }
@@ -37,6 +50,9 @@ public struct ToolArguments: Codable, Sendable {
         if case .number(let value) = values[name] { value } else { nil }
     }
     public func integer(_ name: String) -> Int? { number(name).flatMap(Int.init(exactly:)) }
+    public func fields(_ name: String) -> [Field] {
+        if case .fields(let value) = values[name] { value } else { [] }
+    }
     /// 생략하면 false.
     public func flag(_ name: String) -> Bool { values[name] == .bool(true) }
 }

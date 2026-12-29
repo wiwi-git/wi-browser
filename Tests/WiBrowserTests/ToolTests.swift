@@ -19,6 +19,7 @@ extension BrowserTests {
         let args = ToolArguments(values.compactMapValues { value in
             switch value {
             case let value as String: .string(value)
+            case let value as [ToolArguments.Field]: .fields(value)
             case let value as Bool: .bool(value)
             case let value as Int: .number(Double(value))
             case let value as Double: .number(value)

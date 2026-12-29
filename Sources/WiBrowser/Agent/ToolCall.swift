@@ -25,16 +25,16 @@ struct ToolCall {
         return tab
     }
 
-    func ref() throws -> ElementRef { try parse(arguments.string("ref")) }
+    func ref() throws -> ElementRef { try ref(arguments.string("ref")) }
 
-    func optionalRef(_ name: String = "ref") throws -> ElementRef? { try arguments.string(name).map(parse) }
+    func optionalRef(_ name: String = "ref") throws -> ElementRef? { try arguments.string(name).map(ref) }
 
     func required(_ name: String) throws -> String {
         guard let value = arguments.string(name) else { throw ToolError("bad_arguments", "\(name)이(가) 필요합니다.") }
         return value
     }
 
-    private func parse(_ ref: String?) throws -> ElementRef {
+    func ref(_ ref: String?) throws -> ElementRef {
         guard let ref, let parsed = ElementRef(ref) else {
             throw ToolError("bad_ref", "ref는 snapshot이 준 e12 또는 f1e2 형식이어야 합니다.")
         }
@@ -125,6 +125,28 @@ struct ToolCall {
     func pressKey(_ key: String, in tab: Tab) async throws {
         let permit = try await authorize(tab, .key(key)) { try await PageReader.focused(tab.page) }
         try await perform(on: tab) { try InputDriver.press(key, with: permit) }
+    }
+
+    /// 칸의 글을 바꾼다. 글을 쓸 수 있는 칸인지는 부르기 전에 확인한다.
+    func write(_ text: String, into ref: ElementRef, append: Bool = false, in tab: Tab) async throws {
+        let permit = try await authorize(tab) { try await PageReader.intent(of: ref, in: tab.page) }
+        try await perform(on: tab) {
+            try await focus(ref, with: permit)
+            try InputDriver.insert(text, replacing: !append, with: permit)
+        }
+    }
+
+    /// 드롭다운의 항목을 고른다.
+    func choose(_ option: String, from ref: ElementRef, in tab: Tab) async throws {
+        let host = try await PageReader.host(of: ref, in: tab.page)
+        let permit = try await authorize(tab) { Intent(tag: "select", host: host) }
+        try await perform(on: tab) {
+            if let (point, spot) = try? await PageReader.locate(ref, in: tab.page) {
+                await pointCursor(in: tab, at: point, box: spot.box?.rect)
+            }
+            try Task.checkCancellation()
+            try await PageReader.select(option, ref, in: tab.page, with: permit)
+        }
     }
 
     func focus(_ ref: ElementRef, with permit: Authorization) async throws {

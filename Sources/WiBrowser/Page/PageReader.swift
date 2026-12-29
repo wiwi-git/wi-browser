@@ -12,6 +12,8 @@ enum PageReader {
         var error: String?
         var by: Failure?
         var tag: String?
+        var type: String?
+        var checked: Bool?
         var secret: Bool?
         var disabled: Bool?
         var editable: Bool?
