@@ -53,14 +53,45 @@ enum InputDriver {
         }
     }
 
-    static func pressReturn(in webView: WKWebView) throws {
+    private static let keys: [String: (code: Int, characters: String)] = [
+        "enter": (kVK_Return, "\r"), "tab": (kVK_Tab, "\t"), "escape": (kVK_Escape, "\u{1B}"), "space": (kVK_Space, " "),
+        "backspace": (kVK_Delete, "\u{7F}"), "delete": (kVK_ForwardDelete, "\u{F728}"),
+        "arrowup": (kVK_UpArrow, "\u{F700}"), "arrowdown": (kVK_DownArrow, "\u{F701}"),
+        "arrowleft": (kVK_LeftArrow, "\u{F702}"), "arrowright": (kVK_RightArrow, "\u{F703}"),
+        "home": (kVK_Home, "\u{F729}"), "end": (kVK_End, "\u{F72B}"),
+        "pageup": (kVK_PageUp, "\u{F72C}"), "pagedown": (kVK_PageDown, "\u{F72D}"),
+    ]
+    private static let modifiers: [String: NSEvent.ModifierFlags] = [
+        "shift": .shift, "cmd": .command, "meta": .command, "ctrl": .control, "control": .control,
+        "alt": .option, "option": .option,
+    ]
+
+    /// `Enter`, `Shift+Tab` 같은 이름을 해석한다. 글자 키는 비밀번호 칸 검사를 피할 수 있어 받지 않는다.
+    static func parseKey(_ name: String) throws -> (code: Int, characters: String, flags: NSEvent.ModifierFlags) {
+        var parts = name.lowercased().split(separator: "+").map(String.init)
+        guard let last = parts.popLast(), let key = keys[last] else {
+            throw ToolError("bad_key", "모르는 키입니다: \(name). 글자는 type을 쓰세요. 쓸 수 있는 키: \(keys.keys.sorted().joined(separator: ", "))")
+        }
+        var flags: NSEvent.ModifierFlags = []
+        for part in parts {
+            guard let flag = modifiers[part] else { throw ToolError("bad_key", "모르는 보조 키입니다: \(part)") }
+            flags.insert(flag)
+        }
+        // 화살표처럼 기능 키 영역의 글자를 쓰는 키에는 기능 키 표시가 붙는다.
+        if key.characters.unicodeScalars.first!.value >= 0xF700 { flags.insert(.function) }
+        return (key.code, key.characters, flags)
+    }
+
+    static func press(_ name: String, in webView: WKWebView) throws {
+        let key = try parseKey(name)
         guard let window = webView.window else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard
                 let event = NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, characters: "\r",
-                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: UInt16(kVK_Return))
+                    with: type, location: .zero, modifierFlags: key.flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false,
+                    keyCode: UInt16(key.code))
             else { throw ToolError("input_failed", "키 이벤트를 만들지 못했습니다.") }
             if type == .keyDown { webView.keyDown(with: event) } else { webView.keyUp(with: event) }
         }

@@ -14,6 +14,15 @@ enum PolicyGate {
         return url
     }
 
+    /// 올릴 수 있는 파일인지 보고, 링크를 풀어 실제 파일을 돌려준다.
+    static func checkedFile(_ path: String?) throws -> (url: URL, size: Int) {
+        guard let path, path.hasPrefix("/") else { throw ToolError("bad_path", "파일의 절대 경로가 필요합니다.") }
+        let url = URL(filePath: path).resolvingSymlinksInPath()
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true
+        else { throw ToolError("bad_path", "파일이 없거나 일반 파일이 아닙니다.") }
+        return (url, values.fileSize ?? 0)
+    }
+
     static func checkTyping(secret: Bool) throws {
         if secret { throw ToolError("denied", "비밀번호와 카드 정보 칸은 사용자가 직접 입력해야 합니다. 사용자에게 알리세요.") }
     }

@@ -1,0 +1,28 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>도구 테스트</title>
+<body style="font:16px sans-serif;margin:16px">
+<nav>메뉴 하나 메뉴 둘</nav>
+<main>
+<label>배송 <select id="ship"><option value="n">일반 배송</option><option value="d">새벽 배송</option><option disabled>품절 배송</option></select></label>
+<label>메모 <input id="memo"></label> <label>다음 칸 <input id="after"></label>
+<button id="slow">천천히 불러오기</button> <span id="status"></span>
+<canvas id="map" width="300" height="120" style="border:1px solid;display:block;margin:8px 0"></canvas>
+<ul id="list" style="height:90px;width:300px;overflow:auto;border:1px solid"></ul>
+<iframe id="frame" width="420" height="80"></iframe>
+<article id="long"></article>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const log = (what, event, value = '') => fetch('/log', { method: 'POST', body: JSON.stringify({ what, trusted: event.isTrusted, value }) });
+$('frame').src = `http://localhost:${+location.port + 1}/tools-frame.html`;
+$('ship').onchange = e => log('ship', e, e.target.value);
+addEventListener('keydown', e => log('key', e, (e.shiftKey ? 'Shift+' : '') + e.key + '@' + (document.activeElement.id || '-')));
+$('slow').onclick = () => {
+  $('status').innerHTML = '<button>불러오는 중</button>';
+  setTimeout(() => { $('status').textContent = '모두 불러왔습니다'; }, 1800);
+};
+const c = $('map').getContext('2d');
+c.fillStyle = 'red'; c.fillRect(200, 60, 40, 40);
+$('map').onclick = e => log('map', e, e.offsetX >= 200 && e.offsetX < 240 && e.offsetY >= 60 && e.offsetY < 100 ? '빨간 칸' : `${e.offsetX},${e.offsetY}`);
+$('list').innerHTML = Array.from({ length: 40 }, (_, i) => `<li><a href="#i${i}">목록 ${i}번</a></li>`).join('');
+$('long').innerHTML = Array.from({ length: 400 }, (_, i) => `<p>본문 문단 ${i}. 이 글은 길이를 채우기 위한 문장입니다.</p>`).join('');
+</script></body></html>

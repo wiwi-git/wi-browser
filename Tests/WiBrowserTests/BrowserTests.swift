@@ -268,6 +268,96 @@ extension BrowserTests {
     }
 }
 
+extension BrowserTests {
+    private func call(_ router: ToolRouter, _ session: Session, _ tool: String, _ fill: (inout ToolArguments) -> Void) async -> ToolResponse {
+        var args = ToolArguments()
+        fill(&args)
+        return await router.handle(ToolRequest(id: 1, tool: tool, args: args), session: session)
+    }
+    private func ref(_ text: String, _ name: String) throws -> String {
+        let line = try #require(text.split(separator: "\n").first { $0.contains("\"\(name)") && $0.contains("[") })
+        return String(line[line.index(after: line.firstIndex(of: "[")!)..<line.firstIndex(of: "]")!])
+    }
+
+    @Test func 업로드는_승인해야만_된다() async throws {
+        let server = try await TestServer([
+            "/": (html, """
+                <input type=file id=f hidden onchange="this.files[0].text().then(t => document.getElementById('o').textContent = '받음 ' + t)">
+                <button onclick="f.click()">파일 첨부</button><button>다른 버튼</button><p id=o></p>
+                """)
+        ])
+        let file = NSTemporaryDirectory() + "wi-upload.txt"
+        try "비밀아님".write(toFile: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        let router = ToolRouter(store: store), session = Session(id: 7)
+        let page = await call(router, session, "navigate") { $0.url = server.url("/").absoluteString }
+        let button = try ref(page.text, "파일 첨부"), wrong = try ref(page.text, "다른 버튼")
+
+        func upload(_ ref: String, allow: Bool) async throws -> ToolResponse {
+            async let result = call(router, session, "upload") { $0.ref = ref; $0.path = file }
+            await eventually("승인을 묻는다") { !store.approvals.pending.isEmpty }
+            let request = try #require(store.approvals.pending.first)
+            #expect(request.title.contains("127.0.0.1") && request.detail.contains("wi-upload.txt"))
+            store.approvals.answer(request.id, allow)
+            return await result
+        }
+        let denied = try await upload(button, allow: false)
+        #expect(denied.isError && denied.text.contains("denied"))
+        let misplaced = try await upload(wrong, allow: true)
+        #expect(misplaced.text.contains("no_file_field"))
+        // 앞의 승인이 남아 있으면 안 된다.
+        let clicked = await call(router, session, "click") { $0.ref = button }
+        #expect(clicked.text.contains("파일 선택창을 막았습니다"), "\(clicked.text)")
+        let sent = try await upload(button, allow: true)
+        #expect(sent.text.contains("받음 비밀아님"), "\(sent.text)")
+        let folder = await call(router, session, "upload") { $0.ref = button; $0.path = "/tmp" }
+        #expect(folder.isError && store.approvals.pending.isEmpty)
+    }
+
+    @Test func 본문에_스크립트와_숨은_글을_넣지_않는다() async throws {
+        let filler = String(repeating: "보이는 본문입니다. ", count: 40)
+        let server = try await TestServer([
+            "/": (html, """
+                <div role=main style="display:contents"><style>.secret{color:red}</style><script>var hiddenScript = 1</script><p>\(filler)</p></div>
+                <article style="display:none"><p>숨은 글 \(filler)\(filler)</p></article>
+                """)
+        ])
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        let tab = store.open(server.url("/"), profile: .ai, owner: Session(id: 1), select: false)
+        await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading && !tab.frames.isEmpty }
+        let text = try await PageReader.text(tab)
+        #expect(text.contains("보이는 본문"))
+        #expect(!text.contains("hiddenScript") && !text.contains(".secret") && !text.contains("숨은 글"), "\(text.prefix(300))")
+    }
+
+    @Test func 답이_없으면_거절한다() async {
+        let allowed = await store.approvals.ask("시험", detail: "", timeout: 0.1)
+        #expect(!allowed && store.approvals.pending.isEmpty)
+    }
+
+    @Test func 스크린샷에서_카드번호를_가린다() async throws {
+        let server = try await TestServer([
+            "/": (html, "<body style='margin:0;background:#0f0'><input autocomplete=cc-number value=4111 style='position:absolute;left:50px;top:40px;width:200px;height:50px;border:0;background:#fff'>")
+        ])
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        let tab = store.open(server.url("/"), profile: .ai, owner: Session(id: 1), select: false)
+        await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading && !tab.frames.isEmpty }
+        let shot = try await Screenshot.take(tab)
+        let image = try #require(NSBitmapImageRep(data: shot.data))
+        #expect(image.pixelsWide == Int(tab.webView.bounds.width))
+        let hidden = try #require(image.colorAt(x: 150, y: 65)), outside = try #require(image.colorAt(x: 20, y: 65))
+        #expect(hidden.brightnessComponent < 0.1)
+        #expect(outside.greenComponent > 0.8)
+    }
+}
+
+@Test @MainActor func 키_이름을_해석한다() throws {
+    #expect(try InputDriver.parseKey("Shift+Tab").flags.contains(.shift))
+    #expect(throws: ToolError.self) { try InputDriver.parseKey("a") }
+    #expect(throws: ToolError.self) { try InputDriver.parseKey("Hyper+Enter") }
+}
+
 @MainActor @Test func 주소와_검색어를_구분한다() {
     #expect(AddressInput.url(from: " naver.com ")?.absoluteString == "https://naver.com")
     #expect(AddressInput.url(from: "localhost:3000/a")?.absoluteString == "http://localhost:3000/a")

@@ -12,6 +12,7 @@ struct BrowserView: View {
             VStack(spacing: 0) {
                 Toolbar(browser: browser, tab: browser.store.selected)
                 if browser.showsFind { FindBar(browser: browser) }
+                ForEach(browser.store.approvals.pending) { ApprovalBar(approvals: browser.store.approvals, request: $0) }
                 Divider()
                 WebArea(view: browser.store.container)
                     .overlay {
@@ -112,6 +113,25 @@ private struct FindBar: View {
         .padding(.horizontal, 12).padding(.bottom, 8)
         .onChange(of: browser.findFocus, initial: true) { focused = true }
         .onChange(of: browser.findText) { browser.findMissed = false }
+    }
+}
+
+private struct ApprovalBar: View {
+    let approvals: Approvals
+    let request: Approvals.Request
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "hand.raised.fill").foregroundStyle(.purple)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(request.title).bold()
+                Text(request.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Spacer()
+            Button("거절") { approvals.answer(request.id, false) }
+            Button("허용") { approvals.answer(request.id, true) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.purple.opacity(0.15))
     }
 }
 

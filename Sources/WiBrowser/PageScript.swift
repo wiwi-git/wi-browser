@@ -201,6 +201,79 @@ enum PageScript {
     if (p.error === 'offscreen' || p.error === 'covered') { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = spot(); }
     return { ...p, tag: el.localName, type: el.type || '', secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type] };
   };
+  // --- 본문 ---
+  W.text = () => {
+    // 상자가 없는 요소의 innerText는 숨은 글과 스크립트까지 돌려주므로, 상자가 있는 자식만 읽는다.
+    const read = e => {
+      if (e.nodeType === 3) return e.data;
+      if (e.nodeType !== 1) return '';
+      if (e.getClientRects().length) return e.innerText ?? '';
+      return getComputedStyle(e).display === 'contents' ? [...e.childNodes].map(read).join('\n') : '';
+    };
+    const longest = s => [...document.querySelectorAll(s)].map(e => read(e).trim()).sort((a, b) => b.length - a.length)[0] || '';
+    const body = document.body?.innerText.trim() || '', main = longest('main,[role=main]'), article = longest('article');
+    const best = article.length > Math.max(500, main.length * .5) ? article : main.length > Math.max(200, body.length * .2) ? main : body;
+    return best.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n');
+  };
+
+  // --- 드롭다운: 네이티브 메뉴를 띄우면 앱이 멈추므로 유일하게 이벤트를 직접 만든다. ---
+  W.select = (n, wanted) => {
+    const el = elementOf(n);
+    if (!el) return { error: 'stale_ref' };
+    if (el.localName !== 'select') return { error: 'not_select' };
+    if (el.disabled) return { error: 'disabled' };
+    const all = [...el.options], want = squash(wanted), low = want.toLowerCase();
+    const found = all.find(o => squash(o.label) === want) || all.find(o => o.value === wanted) || (low && all.find(o => squash(o.label).toLowerCase().includes(low)));
+    if (!found || found.disabled) return { error: 'no_option', options: all.filter(o => !o.disabled).slice(0, 50).map(o => squash(o.label)) };
+    if (el.multiple) for (const o of all) o.selected = o === found; else el.selectedIndex = found.index;
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return {};
+  };
+
+  // --- 스크롤 ---
+  W.scroll = (n, dx, dy) => {
+    const page = document.scrollingElement;
+    const can = el => { const s = getComputedStyle(el); return dy ? el.scrollHeight > el.clientHeight + 1 && /auto|scroll|overlay/.test(s.overflowY) : el.scrollWidth > el.clientWidth + 1 && /auto|scroll|overlay/.test(s.overflowX); };
+    const box = start => { for (let el = start; el; el = parentOf(el)) if (el.nodeType === 1 && el !== page && el !== document.body && can(el)) return el; return null; };
+    let target = page;
+    if (n) {
+      const el = elementOf(n);
+      if (!el) return { error: 'stale_ref' };
+      target = box(el) || page;
+    } else if (dy ? page.scrollHeight <= innerHeight + 1 : page.scrollWidth <= innerWidth + 1) {
+      target = box(deepElementAt(innerWidth / 2, innerHeight / 2)) || page;
+    }
+    const x = target.scrollLeft, y = target.scrollTop;
+    target.scrollBy({ left: dx * target.clientWidth, top: dy * target.clientHeight, behavior: 'instant' });
+    const at = dy ? target.scrollTop / Math.max(1, target.scrollHeight - target.clientHeight) : target.scrollLeft / Math.max(1, target.scrollWidth - target.clientWidth);
+    return { moved: target.scrollLeft !== x || target.scrollTop !== y, percent: Math.round(Math.abs(at) * 100) };
+  };
+
+  // --- 좌표 ---
+  const origin = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { x: r.left + el.clientLeft + parseFloat(s.paddingLeft), y: r.top + el.clientTop + parseFloat(s.paddingTop) }; };
+  W.frameOrigin = i => { const el = frameElement(i); return el ? origin(el) : { error: 'stale_ref' }; };
+  W.at = (x, y) => {
+    const el = deepElementAt(x, y);
+    if (!el) return {};
+    if (/^i?frame$/.test(el.localName)) { const o = origin(el); return { frame: frameIndex(el), x: x - o.x, y: y - o.y }; }
+    const control = el.closest('select,input') || el.closest('label')?.control;
+    return { tag: control?.localName || el.localName, type: control?.type || '' };
+  };
+  W.rect = n => {
+    const el = elementOf(n);
+    if (!el) return { error: 'stale_ref' };
+    if (!inView(el) || el.getBoundingClientRect().bottom > innerHeight) el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  };
+  W.rectIfVisible = n => { const el = elementOf(n), r = el?.getBoundingClientRect(); return r && r.width && r.height && getComputedStyle(el).visibility === 'visible' ? { x: r.left, y: r.top } : { error: 'gone' }; };
+  W.secrets = () => {
+    const found = [];
+    const visit = root => { for (const el of root.querySelectorAll('*')) { if (secret(el) && inView(el)) { const r = el.getBoundingClientRect(); found.push({ x: r.left, y: r.top, width: r.width, height: r.height }); } if (el.shadowRoot) visit(el.shadowRoot); } };
+    visit(document);
+    return found;
+  };
   W.hasFocus = n => { const el = elementOf(n), a = activeElement(); return !!el && !!a && contains(el, a); };
 
   webkit.messageHandlers.wi.postMessage(W.token);

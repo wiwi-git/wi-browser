@@ -56,6 +56,8 @@ final class Tab: Identifiable {
     @ObservationIgnored var lastSnapshot: Snapshot?
     /// AI 탭에서 앱이 대신 처리한 일(알림창, 막은 다운로드 등). 다음 도구 결과에 싣는다.
     @ObservationIgnored var notices: [String] = []
+    /// 사용자가 승인한 업로드. 승인한 도메인이 파일을 요청할 때 한 번만 넘긴다.
+    @ObservationIgnored var approvedUpload: (file: URL, host: String)?
     @ObservationIgnored var lastCrash: Date?
     /// 복원했지만 아직 열지 않은 상태. 탭을 선택할 때 불러온다.
     @ObservationIgnored private(set) var pending: SavedTab?

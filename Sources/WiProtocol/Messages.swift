@@ -24,6 +24,16 @@ public struct ToolArguments: Codable, Sendable {
     public var append: Bool?
     public var submit: Bool?
     public var action: String?
+    public var offset: Int?
+    public var direction: String?
+    public var amount: Double?
+    public var refGone: String?
+    public var timeout: Double?
+    public var option: String?
+    public var key: String?
+    public var x: Double?
+    public var y: Double?
+    public var path: String?
 
     public init() {}
 }
@@ -32,8 +42,11 @@ public struct ToolResponse: Codable, Sendable {
     public var id: Int
     public var text: String
     public var isError: Bool
+    /// base64로 담은 JPEG.
+    public var image: String?
 
-    public init(id: Int, text: String, isError: Bool) {
+    public init(id: Int, text: String, isError: Bool, image: String? = nil) {
+        self.image = image
         self.id = id
         self.text = text
         self.isError = isError

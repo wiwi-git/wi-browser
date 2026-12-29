@@ -106,6 +106,122 @@ enum PageReader {
         return CGPoint(x: x, y: y)
     }
 
+    // MARK: 2단계 도구
+
+    private struct Box: Decodable {
+        var x: Double?
+        var y: Double?
+        var width: Double?
+        var height: Double?
+        var error: String?
+        var rect: CGRect? {
+            guard let x, let y else { return nil }
+            return CGRect(x: x, y: y, width: width ?? 0, height: height ?? 0)
+        }
+    }
+
+    /// 본문. 글이 거의 없고 프레임이 있으면 프레임의 글도 붙인다.
+    static func text(_ tab: Tab) async throws -> String {
+        var text = try await run(String.self, "__wi.text()", in: nil, of: tab)
+        if text.count < 300 {
+            for frame in tab.frames.values where !frame.isMainFrame {
+                if let more = try? await run(String.self, "__wi.text()", in: frame, of: tab), more.count > 20 {
+                    text += "\n\n[프레임]\n" + more
+                }
+            }
+        }
+        return text
+    }
+
+    static func select(_ option: String, _ ref: ElementRef, in tab: Tab) async throws {
+        struct Result: Decodable { var error: String?; var options: [String]? }
+        let (_, frame) = try await target(ref, in: tab)
+        let result = try await run(
+            Result.self, "__wi.select(n, option)", ["n": ref.number, "option": option], in: frame, of: tab)
+        switch result.error {
+        case nil: return
+        case "stale_ref": throw stale
+        case "not_select": throw ToolError("not_select", "드롭다운이 아닙니다. click으로 열고 항목을 고르세요.")
+        case "disabled": throw ToolError("disabled", "지금은 바꿀 수 없는 드롭다운입니다.")
+        // 항목 이름은 웹페이지가 정하므로 짧게 자른다.
+        default:
+            let names = (result.options ?? []).map { "\"\($0.prefix(40))\"" }.joined(separator: ", ")
+            throw ToolError("no_option", "그런 항목이 없습니다. 고를 수 있는 항목: \(names)")
+        }
+    }
+
+    static func scroll(_ ref: ElementRef?, x: Double, y: Double, in tab: Tab) async throws -> (moved: Bool, percent: Int) {
+        struct Result: Decodable { var error: String?; var moved: Bool?; var percent: Int? }
+        var frame: WKFrameInfo?
+        if let ref { frame = try await target(ref, in: tab).frame }
+        let result = try await run(
+            Result.self, "__wi.scroll(n, x, y)", ["n": ref?.number ?? 0, "x": x, "y": y], in: frame, of: tab)
+        if result.error != nil { throw stale }
+        return (result.moved == true, result.percent ?? 0)
+    }
+
+    static func exists(_ ref: ElementRef, in tab: Tab) async -> Bool {
+        guard let (_, frame) = try? await target(ref, in: tab) else { return false }
+        let box = try? await run(Box.self, "__wi.rectIfVisible(n)", ["n": ref.number], in: frame, of: tab)
+        return box?.rect != nil
+    }
+
+    /// 프레임 안 좌표에 더하면 메인 프레임 좌표가 되는 값.
+    private static func offset(of frame: WKFrameInfo, in tab: Tab) async throws -> CGPoint {
+        guard var path = try await run([Int]?.self, "__wi.path()", in: frame, of: tab) else { throw stale }
+        var sum = CGPoint.zero
+        while let index = path.popLast() {
+            let parent = try await self.frame(at: path, in: tab)
+            guard let box = try await run(Box.self, "__wi.frameOrigin(i)", ["i": index], in: parent, of: tab).rect
+            else { throw stale }
+            sum.x += box.minX
+            sum.y += box.minY
+        }
+        return sum
+    }
+
+    static func rect(_ ref: ElementRef, in tab: Tab) async throws -> CGRect {
+        let (_, frame) = try await target(ref, in: tab)
+        guard let rect = try await run(Box.self, "__wi.rect(n)", ["n": ref.number], in: frame, of: tab).rect
+        else { throw stale }
+        guard let frame else { return rect }
+        let move = try await offset(of: frame, in: tab)
+        return rect.offsetBy(dx: move.x, dy: move.y)
+    }
+
+    /// 비밀번호와 카드 정보 칸의 위치. 스크린샷에서 가린다.
+    static func secretRects(_ tab: Tab) async throws -> [CGRect] {
+        var rects = try await run([Box].self, "__wi.secrets()", in: nil, of: tab).compactMap(\.rect)
+        for frame in tab.frames.values where !frame.isMainFrame {
+            guard let found = try? await run([Box].self, "__wi.secrets()", in: frame, of: tab), !found.isEmpty else { continue }
+            let move = try await offset(of: frame, in: tab)
+            rects += found.compactMap(\.rect).map { $0.offsetBy(dx: move.x, dy: move.y) }
+        }
+        return rects
+    }
+
+    /// 그 좌표에 있는 요소의 종류. 프레임 안까지 따라 들어간다.
+    static func control(at point: CGPoint, in tab: Tab) async throws -> (tag: String, type: String) {
+        struct Hit: Decodable { var frame: Int?; var x: Double?; var y: Double?; var tag: String?; var type: String? }
+        var path: [Int] = []
+        var point = point
+        for _ in 0..<6 {
+            let frame = try await self.frame(at: path, in: tab)
+            let hit = try await run(Hit.self, "__wi.at(x, y)", ["x": point.x, "y": point.y], in: frame, of: tab)
+            guard let index = hit.frame else { return (hit.tag ?? "", hit.type ?? "") }
+            guard index >= 0, let x = hit.x, let y = hit.y else { return ("iframe", "") }
+            path.append(index)
+            point = CGPoint(x: x, y: y)
+        }
+        return ("iframe", "")
+    }
+
+    /// 요소가 든 문서의 도메인.
+    static func host(of ref: ElementRef, in tab: Tab) async throws -> String {
+        let (_, frame) = try await target(ref, in: tab)
+        return frame?.securityOrigin.host ?? tab.webView.url?.host() ?? ""
+    }
+
     static func hasFocus(_ ref: ElementRef, in tab: Tab) async throws -> Bool {
         let (_, frame) = try await target(ref, in: tab)
         return try await run(Bool.self, "__wi.hasFocus(n)", ["n": ref.number], in: frame, of: tab)

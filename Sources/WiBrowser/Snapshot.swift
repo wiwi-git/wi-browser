@@ -24,7 +24,7 @@ struct Snapshot: Sendable {
         let inView: Bool
         static func == (a: Line, b: Line) -> Bool { a.text == b.text }
     }
-    static let defaultLimit = 12_000
+    static let defaultLimit = 8_000
     static let fullLimit = 60_000
 
     let mainToken: String
@@ -85,7 +85,7 @@ struct Snapshot: Sendable {
             if keep.contains(index) { note(); out.append(line.text) } else { skipped += 1 }
         }
         note()
-        out.append("(전체 \(total)자 중 \(used)자만 표시. full: true로 더 읽을 수 있음)")
+        out.append("(전체 \(total)자 중 \(used)자만 표시. 보이는 부분을 먼저 실음. scroll로 이동하거나, 글은 read_text로, 전부는 full: true로 읽을 수 있음)")
         return out.joined(separator: "\n")
     }
 

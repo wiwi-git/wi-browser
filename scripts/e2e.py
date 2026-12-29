@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """앱과 브리지를 실제로 띄워 0단계 기준을 검사한다.
 
-사용법: [WI_APP=앱 경로] scripts/e2e.py [--minimized | --restart]
+사용법: [WI_APP=앱 경로] scripts/e2e.py [--tools] [--minimized]
+       [WI_APP=앱 경로] scripts/e2e.py --restart
+--tools는 2단계 도구와 두 AI의 동시 작업을 본다.
 --restart는 앱을 껐다 켜도 로그인 쿠키가 남는지만 본다.
 사용자가 쓰는 앱과 부딪히지 않도록 별도 폴더와 임시 프로필을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
 """
-import http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
+import base64, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,6 +73,7 @@ class MCP:
 
     def call(self, tool, **args):
         r = self.rpc("tools/call", name=tool, arguments=args)
+        self.images = [base64.b64decode(c["data"]) for c in r["content"] if c["type"] == "image"]
         return r["content"][0]["text"], r.get("isError", False)
 
 
@@ -168,12 +171,116 @@ def run(m, port, folder):
     check("맨 앞 앱 그대로", before[1] == after[1], f"{before} → {after}")
 
 
+def jpeg_size(data):
+    i = 2
+    while data[i + 1] not in (0xC0, 0xC2):
+        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+
+
+def tools(m, env, port):
+    base = f"http://127.0.0.1:{port}"
+    before = desktop()
+    page, _ = m.call("navigate", url=base + "/tools.html")
+    check("긴 페이지는 보이는 부분 먼저", len(page) < 8600 and "배송" in page and "문단 399" not in page, len(page))
+
+    out, _ = m.call("read_text")
+    check("본문 읽기", "본문 문단 0." in out and "메뉴 하나" not in out and "[e" not in out, out[:300])
+    offset = re.search(r"offset (\d+)", out)
+    out, _ = m.call("read_text", offset=int(offset.group(1)) if offset else 0)
+    check("본문 이어 읽기", "본문 문단 0." not in out and "본문 문단 3" in out, out[:300])
+
+    out, _ = m.call("select", ref=ref(page, "배송"), option="새벽")
+    check("드롭다운 고르기", event("ship").get("value") == "d" and '= "새벽 배송"' in out, out)
+    out, err = m.call("select", ref=ref(page, "배송"), option="품절")
+    check("고를 수 없는 항목 알림", err and "일반 배송" in out, out)
+    out, _ = m.call("select", ref=ref(page, "프레임 색"), option="파랑")
+    check("다른 도메인 iframe의 드롭다운", event("color").get("value") == "파랑", out)
+    out, err = m.call("click", ref=ref(page, "배송"))
+    check("드롭다운 클릭은 select로 안내", err and "select" in out, out)
+
+    m.call("press", ref=ref(page, "메모"), key="ArrowDown")
+    check("키 입력 (신뢰된 이벤트)", event("key", "ArrowDown@memo").get("trusted") is True, events)
+    m.call("press", key="Tab")
+    m.call("press", key="Escape")
+    check("Tab으로 다음 칸", bool(event("key", "Escape@after")), events)
+    m.call("press", key="Shift+Tab")
+    check("보조 키", bool(event("key", "Shift+Tab@after")), events)
+    out, err = m.call("press", key="a")
+    check("글자 키 거절", err and "type" in out, out)
+
+    out, _ = m.call("click", ref=ref(page, "천천히 불러오기"))
+    waiting = ref(out, "불러오는 중")
+    out, err = m.call("wait_for", ref_gone=waiting, timeout=6)
+    check("사라질 때까지 기다리기", not err and "모두 불러왔습니다" in out, out)
+    m.call("click", ref=ref(page, "천천히 불러오기"))
+    out, err = m.call("wait_for", text="모두 불러왔습니다", timeout=6)
+    check("나타날 때까지 기다리기", not err, out)
+    start = time.time()
+    out, err = m.call("wait_for", text="절대 없는 글", timeout=1)
+    check("시간 초과 알림", err and "timeout" in out and time.time() - start < 3, out)
+
+    m.call("screenshot", ref=ref(page, "배송"))
+    check("요소 스크린샷", bool(m.images) and jpeg_size(m.images[0])[0] < 300, m.images and jpeg_size(m.images[0]))
+    out, _ = m.call("screenshot")
+    size = jpeg_size(m.images[0]) if m.images else (0, 0)
+    check("화면 스크린샷", f"{size[0]}x{size[1]}" in out and size[0] > 500 and len(m.images[0]) > 8000, (out, size))
+    spot = red_center(m.images[0])
+    m.call("click_at", x=spot[0], y=spot[1])
+    check("그림의 좌표로 클릭", event("map").get("value") == "빨간 칸" and event("map")["trusted"], (spot, events[-3:]))
+
+    out, _ = m.call("scroll", ref=ref(page, "목록 0번"), direction="down", amount=3)
+    check("목록 안에서 스크롤", "목록 12번" in out and "배송" in out, out[:600])
+    out, _ = m.call("scroll", direction="down", amount=2)
+    check("페이지 스크롤", "본문 문단" in out and "배송" not in out, out[:300])
+    out, _ = m.call("scroll", direction="up", amount=20)
+    out, _ = m.call("scroll", direction="up")
+    check("끝에 닿으면 알림", "더 움직일 수 없음" in out, out[:200])
+
+    # 두 AI가 각자 탭에서 동시에 일한다.
+    other, results = MCP(env), {}
+    def work(name, mcp):
+        page, _ = mcp.call("navigate", url=base + "/index.html", new_tab=True)
+        for i in range(4):
+            text = f"{name} {i}"
+            out, err = mcp.call("type", ref=ref(page, "이름"), text=text)
+            results.setdefault(name, []).append(not err and text in out)
+    threads = [threading.Thread(target=work, args=a) for a in (("하나", m), ("둘", other))]
+    start = time.time()
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    other.p.kill()
+    check("두 AI 동시 작업", results == {"하나": [True] * 4, "둘": [True] * 4}, results)
+    after = desktop()
+    check("맨 앞 앱 그대로", before[1] == after[1], f"{before} → {after}")
+
+
+def red_center(jpeg):
+    """그림에서 빨간 칸의 가운데를 찾는다. AI가 그림을 보고 좌표를 고르는 일을 대신한다."""
+    with tempfile.TemporaryDirectory() as d:
+        Path(d, "a.jpg").write_bytes(jpeg)
+        subprocess.run(["sips", "-s", "format", "bmp", d + "/a.jpg", "--out", d + "/a.bmp"], capture_output=True, check=True)
+        b = Path(d, "a.bmp").read_bytes()
+    start, width, height = (int.from_bytes(b[i:i + 4], "little", signed=True) for i in (10, 18, 22))
+    step = int.from_bytes(b[28:30], "little") // 8
+    row = (width * step + 3) // 4 * 4
+    xs, ys = [], []
+    for y in range(abs(height)):
+        line = y if height < 0 else height - 1 - y
+        for x in range(0, width):
+            p = start + line * row + x * step
+            if b[p + 2] > 200 and b[p + 1] < 60 and b[p] < 60:
+                xs.append(x)
+                ys.append(y)
+    return (sum(xs) / len(xs), sum(ys) / len(ys)) if xs else (0, 0)
+
+
 def restart():
     store = str(uuid.uuid4()).upper()
     port = serve()
     try:
-        session(lambda m, _: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie-set"), [], WI_BROWSER_TEST_STORE=store)
-        out = session(lambda m, _: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie"), [], WI_BROWSER_TEST_STORE=store)
+        session(lambda m, *_: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie-set"), [], WI_BROWSER_TEST_STORE=store)
+        out = session(lambda m, *_: m.call("navigate", url=f"http://127.0.0.1:{port}/cookie"), [], WI_BROWSER_TEST_STORE=store)
         check("재실행 후 로그인 쿠키 유지", "login=kept" in out[0], out)
     finally:
         # 이 시험을 위해 만든 저장소만 지운다.
@@ -186,7 +293,10 @@ def main():
         restart()
     else:
         port = serve()
-        session(lambda m, folder: run(m, port, folder), sys.argv[1:])
+        if "--tools" in sys.argv:
+            session(lambda m, _, env: tools(m, env, port), sys.argv[1:])
+        else:
+            session(lambda m, folder, _: run(m, port, folder), sys.argv[1:])
     print(f"{time.time() - start:.1f}초, 실패 {len(failures)}개")
     sys.exit(bool(failures))
 
@@ -204,7 +314,7 @@ def session(body, arguments, **extra):
             time.sleep(0.1)
         time.sleep(0.5)
         bridge = MCP(env)
-        return body(bridge, folder)
+        return body(bridge, folder, env)
     finally:
         if bridge:
             bridge.p.kill()

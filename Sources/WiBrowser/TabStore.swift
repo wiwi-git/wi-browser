@@ -9,6 +9,7 @@ final class TabStore: NSObject {
     private(set) var tabs: [Tab] = []
     private(set) var selected: Tab?
     let downloads: Downloads
+    let approvals = Approvals()
     @ObservationIgnored let container = NSView()
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration] = [:]
@@ -333,7 +334,11 @@ extension TabStore: WKUIDelegate {
     ) async -> [URL]? {
         guard let tab = tab(for: webView) else { return nil }
         guard tab.owner == nil, let window = webView.window else {
-            tab.notices.append("파일 선택창을 막았습니다. 사용자가 직접 골라야 합니다.")
+            if let upload = tab.approvedUpload {
+                tab.approvedUpload = nil
+                if upload.host == frame.securityOrigin.host { return [upload.file] }
+            }
+            tab.notices.append("파일 선택창을 막았습니다. 파일은 upload로 첨부하세요.")
             return nil
         }
         return await pickFiles(parameters, window)
