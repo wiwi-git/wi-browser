@@ -42,9 +42,18 @@ enum Risk: String {
         return words.first { _, _, english in parts.contains { has("^(\(english))$", $0) } }?.0
     }
 
-    /// `key`가 nil이면 누르는 동작이다.
-    static func of(_ intent: Intent, key: String? = nil) -> Risk? {
-        guard let key = key?.lowercased() else { return click(intent) }
+    /// 요소에 하려는 일.
+    enum Act { case click, key(String), hover }
+
+    static func of(_ intent: Intent, _ act: Act = .click) -> Risk? {
+        switch act {
+        case .click: click(intent)
+        case .key(let key): press(key.lowercased(), on: intent)
+        case .hover: nil
+        }
+    }
+
+    private static func press(_ key: String, on intent: Intent) -> Risk? {
         let combined = key.hasPrefix("cmd+") || key.hasPrefix("ctrl+") || key.hasPrefix("meta+") || key.hasPrefix("control+")
         switch key.split(separator: "+").last {
         case "enter":

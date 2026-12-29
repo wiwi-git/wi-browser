@@ -39,11 +39,11 @@ final class PolicyGate {
 
     /// 무엇을 누르는지 앱이 직접 확인하고 권한을 검사한다. 사용자를 기다리는 동안 내용이 바뀌면 거절한다.
     func authorize(
-        _ session: Session, _ tab: Tab, key: String? = nil, _ read: () async throws -> Intent
+        _ session: Session, _ tab: Tab, _ act: Risk.Act, _ read: () async throws -> Intent
     ) async throws -> Authorization {
         while true {
             let intent = try await read()
-            let risk = Risk.of(intent, key: key)
+            let risk = Risk.of(intent, act)
             let top = tab.page.host
             var hosts = [top]
             if let inner = intent.host, !inner.isEmpty, inner != top { hosts.append(inner) }

@@ -11,6 +11,11 @@ enum InputDriver {
     private static var sentKeys: [TimeInterval] = []
     static func isOurs(_ event: NSEvent) -> Bool { sentKeys.contains(event.timestamp) }
 
+    static func hover(at css: CGPoint, with permit: some InputPermit) throws {
+        // 앱이 맨 앞이 아니면 WebKit은 단추를 누르지 않은 움직임을 페이지에 전하지 않는다.
+        try send(.leftMouseDragged, at: css, to: permit.webView, count: 0)
+    }
+
     static func click(at css: CGPoint, count: Int = 1, with permit: some InputPermit) async throws {
         let webView = permit.webView
         try send(.mouseMoved, at: css, to: webView, count: 0)
@@ -37,6 +42,7 @@ enum InputDriver {
         switch type {
         case .leftMouseDown: webView.mouseDown(with: event)
         case .leftMouseUp: webView.mouseUp(with: event)
+        case .leftMouseDragged: webView.mouseDragged(with: event)
         default: webView.mouseMoved(with: event)
         }
     }

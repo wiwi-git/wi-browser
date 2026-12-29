@@ -24,6 +24,7 @@
 | `click_at` | `x`, `y` | 변경분 | 조작 | 2 |
 | `upload` | `ref`, `path` | 변경분 | 항상 승인 | 2 |
 | `ask_user` | `reason` | 사용자가 넘겨준 결과 | 없음 | 3 |
+| `hover` | `ref` | 변경분 | 조작 | 5 |
 | `go` | `action`: back, forward, reload | 제목, URL, 내용 | 읽기 | 5 |
 
 `eval_js`는 제공하지 않는다. 승인과 비밀번호 보호를 우회할 수 있기 때문이다.

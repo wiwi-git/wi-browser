@@ -34,4 +34,21 @@ extension BrowserTests {
         let forward = try await call(router, session, "go", answering: .allow, ["action": "forward"]).response
         #expect(forward.text.contains("다시 보내게"), "\(forward.text)")
     }
+
+    @Test func 마우스를_올려야_열리는_메뉴를_쓴다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <style>ul{display:none} nav:hover ul{display:block}</style>
+            <nav style="width:200px"><a href="#top">제품</a><ul><li><a href="#key" onclick="document.title='골랐다'">키보드</a></ul></nav>
+            <button onmouseover="this.nextSibling.textContent='설명 글 '+event.isTrusted">삭제</button><p></p>
+            """, session)
+        #expect(!page.contains("키보드"))
+        let menu = await call(router, session, "hover", ["ref": try ref(page, "제품")])
+        #expect(menu.text.contains("키보드"), "\(menu.text)")
+        _ = await call(router, session, "click", ["ref": try ref(menu.text, "키보드")])
+        await eventually("메뉴 항목이 눌린다") { session.currentTab?.title == "골랐다" }
+        // 올리기만 하는 것은 삭제가 아니므로 묻지 않는다.
+        let tip = await call(router, session, "hover", ["ref": try ref(page, "삭제")])
+        #expect(tip.text.contains("설명 글 true") && agents.approvals.pending.isEmpty, "\(tip.text)")
+    }
 }

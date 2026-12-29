@@ -48,8 +48,8 @@ struct ToolCall {
 
     func checkRead(_ tab: Tab) throws { try gate.checkRead(tab.page.host) }
 
-    func authorize(_ tab: Tab, key: String? = nil, _ read: () async throws -> Intent) async throws -> Authorization {
-        try await gate.authorize(session, tab, key: key, read)
+    func authorize(_ tab: Tab, _ act: Risk.Act = .click, _ read: () async throws -> Intent) async throws -> Authorization {
+        try await gate.authorize(session, tab, act, read)
     }
 
     // MARK: 이동
@@ -104,7 +104,7 @@ struct ToolCall {
 
     /// 지금 선택된 곳에 키를 보낸다. 무엇이 키를 받는지 보고 권한을 검사한다.
     func pressKey(_ key: String, in tab: Tab) async throws {
-        let permit = try await authorize(tab, key: key) { try await PageReader.focused(tab.page) }
+        let permit = try await authorize(tab, .key(key)) { try await PageReader.focused(tab.page) }
         try await perform(on: tab) { try InputDriver.press(key, with: permit) }
     }
 

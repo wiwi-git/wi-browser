@@ -23,10 +23,10 @@ import WiProtocol
     #expect(link("계속", "https://a.com/account/delete?confirm=1") == .delete)
     #expect(link("정부, 재난지원금 송금 시작", "https://news.com/1") == nil)
     #expect(link("How to delete a branch", "https://a.com/docs/delete-branch") == nil)
-    #expect(Risk.of(Intent(tag: "input", name: "메시지", editable: true), key: "Enter") == .send)
-    #expect(Risk.of(Intent(tag: "textarea", editable: true, multiline: true, search: true), key: "Enter") == nil)
-    #expect(Risk.of(Intent(tag: "body"), key: "cmd+Backspace") == .delete)
-    #expect(Risk.of(Intent(tag: "input", name: "이름", editable: true), key: "Backspace") == nil)
+    #expect(Risk.of(Intent(tag: "input", name: "메시지", editable: true), .key("Enter")) == .send)
+    #expect(Risk.of(Intent(tag: "textarea", editable: true, multiline: true, search: true), .key("Enter")) == nil)
+    #expect(Risk.of(Intent(tag: "body"), .key("cmd+Backspace")) == .delete)
+    #expect(Risk.of(Intent(tag: "input", name: "이름", editable: true), .key("Backspace")) == nil)
 }
 
 @Test @MainActor func 키_이름을_해석한다() throws {

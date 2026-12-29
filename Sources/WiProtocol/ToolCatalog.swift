@@ -98,5 +98,8 @@ public enum ToolCatalog {
         ToolSpec(
             "go", title: "앞뒤 이동", "뒤로, 앞으로 가거나 새로고침하고 페이지 내용을 돌려준다.",
             [.init("action", .string, choices: ["back", "forward", "reload"], required: true), .tab]),
+        ToolSpec(
+            "hover", title: "가리키기", "요소 위에 마우스를 올리고, 새로 나타난 메뉴나 설명을 돌려준다.",
+            [.ref(required: true), .tab]),
     ]
 }
