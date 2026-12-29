@@ -1,0 +1,209 @@
+/// 모든 프레임의 격리된 월드에서 도는 스크립트. 페이지의 코드는 이 스크립트를 볼 수 없다.
+/// 읽기와 위치 계산만 한다. 클릭과 입력은 여기서 하지 않는다.
+enum PageScript {
+    static let source = #"""
+(() => {
+  if (globalThis.__wi) return;
+  const W = globalThis.__wi = {};
+  W.token = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+  // --- 요소 번호 ---
+  let next = 1;
+  const numbers = new WeakMap(), elements = new Map();
+  const numberOf = el => {
+    let n = numbers.get(el);
+    if (!n) { n = next++; numbers.set(el, n); elements.set(n, new WeakRef(el)); }
+    return n;
+  };
+  const elementOf = n => { const el = elements.get(n)?.deref(); return el?.isConnected ? el : null; };
+
+  // --- DOM 도우미 ---
+  const parentOf = n => n.assignedSlot || n.parentNode || (n instanceof ShadowRoot ? n.host : null);
+  const childrenOf = el => {
+    if (el.shadowRoot) return el.shadowRoot.childNodes;
+    if (el.localName === 'slot') { const a = el.assignedNodes(); if (a.length) return a; }
+    return el.childNodes;
+  };
+  const contains = (outer, node) => { for (let n = node; n; n = parentOf(n)) if (n === outer) return true; return false; };
+  const deepElementAt = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+    return el;
+  };
+  const activeElement = () => { let el = document.activeElement; while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement; return el; };
+  const inView = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+  const squash = s => (s || '').replace(/\s+/g, ' ').trim();
+  const cut = (s, n) => s.length > n ? s.slice(0, n) + '…' : s;
+
+  // --- 프레임 ---
+  // window.parent[i]의 비교는 다른 도메인 사이에서도 허용된다. 메시지를 주고받지 않아 페이지가 속일 수 없다.
+  W.path = () => {
+    const path = [];
+    for (let w = window; w !== w.parent; w = w.parent) {
+      let i = 0;
+      while (i < w.parent.length && w.parent[i] !== w) i++;
+      if (i === w.parent.length) return null;
+      path.unshift(i);
+    }
+    return path;
+  };
+  const frameIndex = el => { for (let i = 0; i < window.length; i++) if (window[i] === el.contentWindow) return i; return -1; };
+  const frameElement = i => [...document.querySelectorAll('iframe,frame')].find(el => el.contentWindow === window[i]);
+
+  // 자식 프레임 좌표를 이 프레임 좌표로 바꾼다. 화면 밖이면 스크롤하고, 가려졌으면 알린다.
+  W.throughFrame = (i, x, y) => {
+    const el = frameElement(i);
+    if (!el) return { error: 'stale_ref' };
+    const place = () => {
+      const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+      return { x: r.left + el.clientLeft + parseFloat(s.paddingLeft) + x, y: r.top + el.clientTop + parseFloat(s.paddingTop) + y };
+    };
+    let p = place();
+    if (p.x < 0 || p.y < 0 || p.x >= innerWidth || p.y >= innerHeight) {
+      scrollBy({ left: p.x < 0 || p.x >= innerWidth ? p.x - innerWidth / 2 : 0, top: p.y < 0 || p.y >= innerHeight ? p.y - innerHeight / 2 : 0, behavior: 'instant' });
+      p = place();
+    }
+    const hit = deepElementAt(p.x, p.y);
+    return hit === el ? p : { error: 'covered', by: describe(hit) };
+  };
+
+  // --- 역할과 이름 ---
+  const ROLES = { button: '버튼', link: '링크', textbox: '입력', searchbox: '입력', combobox: '선택', listbox: '선택', checkbox: '체크', radio: '라디오',
+    switch: '스위치', tab: '탭', menuitem: '메뉴', menuitemcheckbox: '메뉴', menuitemradio: '메뉴', option: '항목', slider: '조절', treeitem: '항목' };
+  const INPUTS = { checkbox: '체크', radio: '라디오', button: '버튼', submit: '버튼', reset: '버튼', image: '버튼', file: '파일', range: '조절' };
+  const roleOf = (el, style, parentPointer) => {
+    const tag = el.localName;
+    if (tag === 'input') return el.type === 'hidden' ? null : INPUTS[el.type] || '입력';
+    if (tag === 'textarea') return '입력';
+    if (tag === 'select') return '선택';
+    if (el.isContentEditable && !el.parentElement?.isContentEditable) return '편집';
+    const role = ROLES[el.getAttribute('role')];
+    if (role) return role;
+    if (tag === 'button' || tag === 'summary') return '버튼';
+    if (tag === 'a' && el.hasAttribute('href')) return '링크';
+    if (tag !== 'label' && (el.hasAttribute('onclick') || (style.cursor === 'pointer' && !parentPointer))) return '클릭';
+    return null;
+  };
+  const secret = el => el.localName === 'input' && (el.type === 'password' || /password|one-time-code|cc-/.test(el.autocomplete || ''));
+  const visibleText = el => {
+    let s = '';
+    const visit = n => {
+      if (n.nodeType === 3) { s += n.data; return; }
+      if (n.nodeType !== 1 || /^(script|style|noscript|template)$/.test(n.localName)) return;
+      if (n.localName === 'img') { s += ' ' + (n.alt || '') + ' '; return; }
+      if (n.localName === 'svg') { s += ' ' + (n.getAttribute('aria-label') || n.querySelector('title')?.textContent || '') + ' '; return; }
+      const d = getComputedStyle(n);
+      if (d.display === 'none' || d.visibility === 'hidden') return;
+      if (d.display !== 'inline') s += ' ';
+      for (const c of childrenOf(n)) { if (s.length > 400) return; visit(c); }
+      if (d.display !== 'inline') s += ' ';
+    };
+    for (const c of childrenOf(el)) visit(c);
+    return squash(s);
+  };
+  const isField = el => /^(input|textarea|select)$/.test(el.localName);
+  const nameOf = el => {
+    const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => el.getRootNode().getElementById?.(id)?.textContent || '').join(' ');
+    const label = isField(el) ? [...(el.labels || [])].map(l => [...l.childNodes].filter(n => n !== el && !(n.nodeType === 1 && isField(n))).map(n => n.textContent).join(' ')).join(' ') : '';
+    const button = el.localName === 'input' && INPUTS[el.type] === '버튼' ? el.value || el.alt || (el.type === 'submit' ? '제출' : '') : '';
+    const own = isField(el) || el.isContentEditable ? '' : visibleText(el);
+    return cut(squash(by) || squash(el.getAttribute('aria-label')) || squash(label) || squash(button) || own || squash(el.getAttribute('placeholder')) || squash(el.title) || squash(el.getAttribute('name')), 120);
+  };
+  const stateOf = el => {
+    const s = [];
+    if (el.localName === 'select') s.push(`= "${cut(squash(el.selectedOptions[0]?.label), 60)}" (${cut([...el.options].slice(0, 12).map(o => squash(o.label)).join(', '), 200)}${el.options.length > 12 ? ', …' : ''})`);
+    else if (secret(el)) s.push('(값 숨김)');
+    else if (/^(textarea|input)$/.test(el.localName) && !INPUTS[el.type]) s.push(`= "${cut(squash(el.value), 200)}"`);
+    else if (el.isContentEditable) s.push(`= "${cut(squash(el.innerText), 200)}"`);
+    const checked = el.checked ?? (el.getAttribute('aria-checked') === 'true');
+    if (checked) s.push('(선택됨)');
+    if (el.getAttribute('aria-selected') === 'true') s.push('(현재)');
+    const open = el.getAttribute('aria-expanded');
+    if (open) s.push(open === 'true' ? '(펼침)' : '(접힘)');
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') s.push('(사용 불가)');
+    return s.join(' ');
+  };
+  const describe = el => {
+    for (let n = el; n && n !== document.body; n = parentOf(n)) {
+      if (n.nodeType !== 1) continue;
+      const role = roleOf(n, getComputedStyle(n), false);
+      if (role) return { n: numberOf(n), role, name: nameOf(n) };
+    }
+    return el ? { role: el.localName, name: cut(visibleText(el), 60) } : { role: '없음', name: '' };
+  };
+
+  // --- 읽기 ---
+  W.snapshot = rootNumber => {
+    const out = [];
+    let text = '', textInView = false;
+    const flush = () => {
+      const s = squash(text);
+      if (s && !/^[#|\s-]+$/.test(s)) out.push({ k: 't', s, v: textInView });
+      text = ''; textInView = false;
+    };
+    const visit = (node, muted, pointer) => {
+      if (node.nodeType === 3) {
+        if (!muted && node.data.trim()) { text += node.data; textInView ||= !!node.parentElement && inView(node.parentElement); }
+        else if (!muted) text += ' ';
+        return;
+      }
+      if (node.nodeType !== 1 || /^(script|style|noscript|template|head|svg|option)$/.test(node.localName)) return;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || node.getAttribute('aria-hidden') === 'true') return;
+      const hidden = style.visibility !== 'visible';
+      if (/^i?frame$/.test(node.localName)) {
+        const r = node.getBoundingClientRect(), i = frameIndex(node);
+        if (!hidden && i >= 0 && r.width > 20 && r.height > 20) { flush(); out.push({ k: 'f', i, v: inView(node) }); }
+        return;
+      }
+      if (node.localName === 'img') { if (!muted && !hidden && node.alt) text += ` [그림: ${cut(squash(node.alt), 80)}] `; return; }
+      const block = !/^(inline|contents|table-cell)/.test(style.display) || node.localName === 'br';
+      const role = hidden ? null : roleOf(node, style, pointer);
+      const box = role && node.getBoundingClientRect();
+      if (role && (box.width > 0 && box.height > 0 || INPUTS[node.type])) {
+        const name = nameOf(node), state = stateOf(node);
+        if (name || state || role !== '클릭') { flush(); out.push({ k: 'e', n: numberOf(node), r: role, s: name, x: state, v: inView(node) }); muted = true; }
+        if (isField(node) || node.isContentEditable) return;
+      } else if (block) flush();
+      if (/^h[1-6]$/.test(node.localName) && !muted) text += '#'.repeat(+node.localName[1]) + ' ';
+      else if (node.localName === 'li' && !muted) text += '- ';
+      for (const c of childrenOf(node)) visit(c, muted || hidden && c.nodeType === 3, pointer || style.cursor === 'pointer');
+      if (style.display === 'table-cell' && !muted) text += ' | ';
+      if (block && !muted) flush();
+    };
+    const root = rootNumber ? elementOf(rootNumber) : document.body;
+    if (rootNumber && !root) return { token: W.token, path: W.path(), error: 'stale_ref' };
+    if (root) visit(root, false, false);
+    flush();
+    return { token: W.token, path: W.path(), items: out };
+  };
+
+  // --- 누를 위치 찾기 ---
+  W.locate = n => {
+    const el = elementOf(n);
+    if (!el) return { error: 'stale_ref' };
+    const spot = () => {
+      const rects = [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      let by = null, seen = false;
+      for (const r of rects) {
+        const l = Math.max(r.left, 0), t = Math.max(r.top, 0), w = Math.min(r.right, innerWidth) - l, h = Math.min(r.bottom, innerHeight) - t;
+        if (w <= 1 || h <= 1) continue;
+        seen = true;
+        for (const [fx, fy] of [[.5, .5], [.25, .5], [.75, .5], [.5, .25], [.5, .75], [.1, .5], [.9, .5]]) {
+          const x = l + w * fx, y = t + h * fy, hit = deepElementAt(x, y);
+          if (hit && (contains(el, hit) || hit.closest?.('label')?.control === el)) return { x, y };
+          by ||= hit;
+        }
+      }
+      return seen ? { error: 'covered', by: describe(by) } : { error: rects.length ? 'offscreen' : 'not_visible' };
+    };
+    let p = spot();
+    if (p.error === 'offscreen' || p.error === 'covered') { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = spot(); }
+    return { ...p, tag: el.localName, type: el.type || '', secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type] };
+  };
+  W.hasFocus = n => { const el = elementOf(n), a = activeElement(); return !!el && !!a && contains(el, a); };
+
+  webkit.messageHandlers.wi.postMessage(W.token);
+})();
+"""#
+}

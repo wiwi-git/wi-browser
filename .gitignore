@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.env
+*.p12
+*.mobileprovision
+.claude/settings.local.json

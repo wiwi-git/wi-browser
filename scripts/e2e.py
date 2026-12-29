@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""앱과 브리지를 실제로 띄워 0단계 기준을 검사한다.
+
+사용법: scripts/e2e.py [--minimized]
+사용자가 쓰는 앱과 부딪히지 않도록 별도 소켓을 쓴다. 끝나면 띄운 프로세스를 모두 종료한다.
+"""
+import http.server, json, os, re, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "build/WiBrowser.app/Contents/MacOS"
+events, failures = [], []
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a):
+        super().__init__(*a, directory=str(ROOT / "Tests/Fixtures"))
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        events.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(204)
+        self.end_headers()
+
+
+def serve():
+    for port in range(18750, 18850, 2):
+        try:
+            pair = [http.server.ThreadingHTTPServer(("127.0.0.1", p), Handler) for p in (port, port + 1)]
+        except OSError:
+            continue
+        for server in pair:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        return port
+    sys.exit("빈 포트가 없습니다")
+
+
+class MCP:
+    def __init__(self, env):
+        self.p = subprocess.Popen([APP / "wi-mcp"], stdin=-1, stdout=-1, env=env, text=True)
+        self.n = 0
+        self.rpc("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "e2e", "version": "1"})
+        self.send(method="notifications/initialized")
+
+    def send(self, **m):
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", **m}) + "\n")
+        self.p.stdin.flush()
+
+    def rpc(self, method, **params):
+        self.n += 1
+        self.send(id=self.n, method=method, params=params)
+        while True:
+            r = json.loads(self.p.stdout.readline())
+            if r.get("id") == self.n:
+                return r["result"]
+
+    def call(self, tool, **args):
+        r = self.rpc("tools/call", name=tool, arguments=args)
+        return r["content"][0]["text"], r.get("isError", False)
+
+
+def check(name, ok, detail=""):
+    print(("통과  " if ok else "실패  ") + name + ("" if ok else f"\n      {str(detail)[:700]}"), flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def desktop():
+    script = 'ObjC.import("AppKit");var p=$.NSEvent.mouseLocation;Math.round(p.x)+","+Math.round(p.y)+"|"+$.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'
+    return subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, text=True).stdout.strip().split("|")
+
+
+def event(what, value=None):
+    for _ in range(20):
+        found = [e for e in events if e["what"] == what and (value is None or e["value"] == value)]
+        if found:
+            return found[-1]
+        time.sleep(0.05)
+    return {}
+
+
+def ref(text, name):
+    m = re.search(r"\[(\w+)\] \S+ \"" + re.escape(name), text)
+    return m.group(1) if m else "없음"
+
+
+def run(m, port):
+    url = f"http://127.0.0.1:{port}/index.html"
+    before = desktop()
+    page, _ = m.call("navigate", url=url)
+    # 포인터가 움직였다면 그 사이 사용자가 썼을 수도 있으므로 맨 앞 앱과 함께 출력한다.
+    check("페이지 읽기", "주문 테스트" in page and "상품 불러오기" in page, page)
+    check("다른 도메인 iframe 읽기", "프레임 버튼" in page, page)
+    check("closed shadow DOM 읽기", "숨은 버튼" in page, page)
+    check("비밀번호 값 숨김", "secret-value" not in page and "값 숨김" in page, page)
+
+    out, err = m.call("type", ref=ref(page, "이름"), text="홍길동 ABC 123", submit=True)
+    e = event("name", "홍길동 ABC 123")
+    check("한글 입력 (신뢰된 이벤트)", e.get("trusted") is True, (out, events))
+    check("Enter로 제출", event("submit", "홍길동 ABC 123").get("trusted") is True, events)
+    m.call("type", ref=ref(page, "이름"), text="바꾼 이름")
+    check("기존 글 바꾸기", bool(event("name", "바꾼 이름")), events)
+    m.call("type", ref=ref(page, "이름"), text=" 추가", append=True)
+    check("뒤에 붙이기", bool(event("name", "바꾼 이름 추가")), events)
+    out, _ = m.call("type", ref=ref(page, "메모"), text="문 앞에 놓아주세요 👍")
+    check("편집 영역 한글 입력", event("editor", "문 앞에 놓아주세요 👍").get("trusted") is True, (out, events))
+    out, err = m.call("type", ref=ref(page, "비밀번호"), text="x")
+    check("비밀번호 입력 거절", err and "denied" in out, out)
+
+    out, _ = m.call("click", ref=ref(page, "상품 불러오기"))
+    check("클릭 (신뢰된 이벤트)", event("load").get("trusted") is True, (out, events))
+    check("바뀐 부분만 돌려줌", "무선 키보드 담기" in out and "비밀번호" not in out, out)
+    out, _ = m.call("click", ref=ref(out, "무선 키보드 담기"))
+    check("늦게 뜬 버튼 클릭", "K-731" in out, out)
+
+    out, _ = m.call("click", ref=ref(page, "프레임 버튼"))
+    check("다른 도메인 iframe 클릭", event("frame").get("trusted") is True, (out, events))
+    out, _ = m.call("type", ref=ref(page, "프레임 메모"), text="프레임 안 한글")
+    check("다른 도메인 iframe 입력", event("frame-note", "프레임 안 한글").get("trusted") is True, (out, events))
+    out, _ = m.call("click", ref=ref(page, "숨은 버튼"))
+    check("closed shadow DOM 클릭", event("shadow").get("trusted") is True, (out, events))
+
+    modal, _ = m.call("click", ref=ref(page, "안내 열기"))
+    out, err = m.call("click", ref=ref(page, "가려질 버튼"))
+    check("가려진 요소 알림", err and "covered" in out and "안내 닫기" not in page and not event("under"), out)
+    m.call("click", ref=ref(modal, "안내 닫기"))
+    m.call("click", ref=ref(page, "가려질 버튼"))
+    check("가린 요소를 닫고 클릭", event("under").get("trusted") is True, events)
+
+    out, _ = m.call("click", ref=ref(page, "새 창 링크"))
+    check("새 창 따라가기", "새 창 내용" in out, out)
+    m.call("navigate", url=url)
+    out, err = m.call("click", ref="e999")
+    check("없는 ref 거절", err and "stale_ref" in out, out)
+    m.call("navigate", url=f"http://127.0.0.1:{port}/popup.html")
+    out, err = m.call("click", ref=ref(page, "프레임 버튼"))
+    check("이전 페이지의 ref 거절", err and "stale_ref" in out, out)
+    out, err = m.call("navigate", url="file:///etc/hosts")
+    check("file 주소 거절", err, out)
+    after = desktop()
+    check("시스템 포인터 그대로", before[0] == after[0], f"{before} → {after} (사용자가 움직였을 수 있음)")
+    check("맨 앞 앱 그대로", before[1] == after[1], f"{before} → {after}")
+
+
+def main():
+    folder = tempfile.mkdtemp(prefix="wi")
+    env = dict(os.environ, WI_BROWSER_SOCKET=folder + "/s")
+    app = subprocess.Popen([APP / "WiBrowser", *sys.argv[1:]], env=env, stderr=subprocess.DEVNULL)
+    bridge = None
+    try:
+        for _ in range(100):
+            if os.path.exists(folder + "/s"):
+                break
+            time.sleep(0.1)
+        time.sleep(0.5)
+        bridge = MCP(env)
+        start = time.time()
+        run(bridge, serve())
+        print(f"{time.time() - start:.1f}초, 실패 {len(failures)}개")
+    finally:
+        if bridge:
+            bridge.p.kill()
+        app.terminate()
+        app.wait(5)
+    sys.exit(bool(failures))
+
+
+if __name__ == "__main__":
+    main()
