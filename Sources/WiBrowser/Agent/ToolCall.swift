@@ -104,7 +104,14 @@ struct ToolCall {
 
     func press(_ ref: ElementRef, count: Int = 1, with permit: Authorization) async throws {
         let (points, permit) = try await aim(with: permit) { try await spot(ref, in: permit.tab) }
-        try await InputDriver.click(at: points[0], count: count, with: permit)
+        try await InputDriver.click(at: points[0], with: permit)
+        for nth in 1..<count {
+            // 첫 번째 클릭이 그 자리에 다른 버튼을 띄웠을 수 있다.
+            guard permit.covers(try await PageReader.intents(at: points, in: permit.tab.page)) else {
+                throw ToolError("stale_ref", "첫 번째 클릭으로 그 자리가 바뀌어 두 번째는 누르지 않았습니다. snapshot을 다시 호출하세요.")
+            }
+            try await InputDriver.click(at: points[0], nth: nth + 1, with: permit)
+        }
     }
 
     func press(at point: CGPoint, with permit: Authorization) async throws {
@@ -133,13 +140,21 @@ struct ToolCall {
         await pointCursor(in: tab, at: first.points[0], box: first.box)
         try Task.checkCancellation()
         try await InputDriver.settle(at: first.points[0], with: permit)
-        var points: [CGPoint] = []
+        var points = first.points
         func read() async throws -> [Intent] {
             points = try await find().points
-            return try await PageReader.intents(at: points, in: tab.page)
+            let targets = try await PageReader.intents(at: points, in: tab.page)
+            if case .point = permit.act { return targets }
+            // 누르면 맥의 메뉴가 떠서 앱이 멈춘다.
+            if targets[0].tag == "select" { throw ToolError("use_select", "그 자리에 드롭다운이 있습니다. select로 고르세요.") }
+            return targets
         }
         if permit.covers(try await read()) { return (points, permit) }
-        let renewed = try await gate.authorize(session, tab, permit.act, read)
+        let renewed = try await gate.authorize(session, tab, permit.act) {
+            // 사용자가 승인하러 마우스를 움직이면 올려야 보이는 버튼이 사라지므로, 다시 올리고 본다.
+            try await InputDriver.settle(at: points[0], with: permit)
+            return try await read()
+        }
         return (points, renewed)
     }
 

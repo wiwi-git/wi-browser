@@ -26,4 +26,14 @@ struct Intent: Decodable, Equatable {
     var fields: [String] = []
     /// 요소가 든 문서의 도메인. 앱이 채운다.
     var host: String?
+    /// 요소의 신원. 이름이 같은 다른 버튼이나 다른 문서를 가려낸다.
+    var document = ""
+    var number = 0
+
+    /// 같은 요소이고 하는 일도 같은지. 마우스를 올리면 바뀌곤 하는 class는 보지 않는다.
+    func isSame(as other: Intent) -> Bool {
+        var copy = self
+        copy.hint = other.hint
+        return copy == other
+    }
 }

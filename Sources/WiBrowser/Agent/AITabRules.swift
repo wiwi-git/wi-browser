@@ -12,10 +12,11 @@ final class AITabRules: TabRules {
     var lastApproval: Date?
     private var cursor: AICursor?
     private var askingDownloads = 0
-    /// 허용했지만 아직 파일이 정해지지 않은 다운로드. 그사이 다른 곳으로 이동하면 시작하지 않으므로 오래 기다리지 않는다.
+    private var startingDownloads = 0
+    /// 허용했지만 WebKit이 아직 시작하지 않은 다운로드. 그사이 다른 곳으로 이동하면 시작하지 않으므로 오래 기다리지 않는다.
     private var allowedDownloads: [Date] = []
     /// 승인이나 서버의 응답을 기다리는 다운로드의 수. 탭을 닫으면 함께 사라진다.
-    var waitingDownloads: Int { askingDownloads + allowedDownloads.count { Date.now.timeIntervalSince($0) < 20 } }
+    var waitingDownloads: Int { askingDownloads + startingDownloads + allowedDownloads.count { Date.now.timeIntervalSince($0) < 5 } }
 
     init(session: Session, agents: Agents) {
         self.session = session
@@ -53,11 +54,15 @@ final class AITabRules: TabRules {
         let answer = await agents.approvals.ask(
             "\(session.label)이(가) \(host)에서 파일을 받으려고 합니다", detail: name, session: session)
         notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다. downloads로 기다리세요: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
-        if answer == .allow { allowedDownloads.append(.now) } else { session.refused(download: name) }
+        if answer == .allow { allowedDownloads.append(.now) } else { session.missed(download: "\(answer == .deny ? "사용자가 거절함" : "사용자가 답하지 않음") · \(name)") }
         return answer == .allow
     }
-    func didStart(_ download: DownloadItem) {
+    func downloadBegan() {
         if !allowedDownloads.isEmpty { allowedDownloads.removeFirst() }
+        startingDownloads += 1
+    }
+    func didStart(_ download: DownloadItem) {
+        startingDownloads -= 1
         session.received(download)
     }
 

@@ -33,7 +33,10 @@ enum InputDriver {
 
     /// 눌러서 옮긴 뒤 놓는다. 도중에 멈추면 처음 자리로 되돌리고, 단추는 페이지 밖에서 뗀다.
     /// 처음 자리에서 떼면 그 요소를 클릭한 것이 된다.
-    static func drag(from start: CGPoint, to end: CGPoint, with permit: some InputPermit) async throws {
+    /// `mayDrop`은 놓기 직전에 묻는다. 아니면 멈춘 것과 같게 끝내고 오류를 낸다.
+    static func drag(
+        from start: CGPoint, to end: CGPoint, with permit: some InputPermit, mayDrop: @MainActor () async -> Bool
+    ) async throws {
         let webView = permit.webView
         guard let page = webView as? PageView, PageView.canCaptureDrags else {
             throw ToolError("input_failed", "이 탭에서는 끌 수 없습니다. 클릭이나 키보드로 할 수 있는지 보세요.")
@@ -54,14 +57,20 @@ enum InputDriver {
                 try? await Task.sleep(for: .milliseconds(index == 0 ? 120 : 20))
             }
             if !page.hasCapturedDrag { try? await Task.sleep(for: .milliseconds(150)) }
-            // 페이지가 `draggable` 요소로 끌기를 시작했으면 놓는 일도 따로 알려야 한다.
-            let views = path.map { local($0, in: webView) }
-            if await page.dropCaptured(along: Task.isCancelled ? [local(start, in: webView)] : views) {
-                // 떼지 않으면 페이지는 단추가 눌린 줄 알고 다음 누르기를 놓친다.
-                return try send(.leftMouseUp, at: Task.isCancelled ? outside : end, to: webView, count: 1)
+            var drops = false
+            @MainActor func decide() async -> Bool {
+                drops = Task.isCancelled ? false : await mayDrop() && !Task.isCancelled
+                return drops
             }
-            if Task.isCancelled { try send(.leftMouseDragged, at: start, to: webView, count: 1) }
-            try send(.leftMouseUp, at: Task.isCancelled ? outside : end, to: webView, count: 1)
+            // 페이지가 `draggable` 요소로 끌기를 시작했으면 놓는 일도 따로 알려야 한다.
+            // 그 뒤에도 단추는 뗀다. 떼지 않으면 페이지는 눌린 줄 알고 다음 누르기를 놓친다.
+            if !(await page.dropCaptured(along: path.map { local($0, in: webView) }, mayDrop: decide)), !(await decide()) {
+                try send(.leftMouseDragged, at: start, to: webView, count: 1)
+            }
+            try send(.leftMouseUp, at: drops ? end : outside, to: webView, count: 1)
+            if !drops, !Task.isCancelled {
+                throw ToolError("stale_ref", "끄는 동안 놓을 곳이 지워지는 자리 등으로 바뀌어 놓지 않았습니다. 꼭 필요하면 ask_user로 사용자에게 부탁하세요.")
+            }
         }
     }
 
@@ -72,15 +81,14 @@ enum InputDriver {
         return webView.isFlipped ? point : CGPoint(x: point.x, y: webView.bounds.height - point.y)
     }
 
-    static func click(at css: CGPoint, count: Int = 1, with permit: some InputPermit) async throws {
+    /// `nth`가 2면 앞의 클릭에 이은 더블클릭이 된다.
+    static func click(at css: CGPoint, nth: Int = 1, with permit: some InputPermit) async throws {
         let webView = permit.webView
         try send(.mouseMoved, at: css, to: webView, count: 0)
-        for index in 1...count {
-            try send(.leftMouseDown, at: css, to: webView, count: index)
-            // 도중에 멈춰도 버튼을 누른 채로 두지 않는다.
-            try? await Task.sleep(for: .milliseconds(30))
-            try send(.leftMouseUp, at: css, to: webView, count: index)
-        }
+        try send(.leftMouseDown, at: css, to: webView, count: nth)
+        // 도중에 멈춰도 버튼을 누른 채로 두지 않는다.
+        try? await Task.sleep(for: .milliseconds(30))
+        try send(.leftMouseUp, at: css, to: webView, count: nth)
     }
 
     private static func send(_ type: NSEvent.EventType, at css: CGPoint, to webView: WKWebView, count: Int) throws {
@@ -93,7 +101,7 @@ enum InputDriver {
                 eventNumber: eventNumber, clickCount: count, pressure: [.leftMouseDown, .leftMouseDragged, .rightMouseDown].contains(type) ? 1 : 0)
         else { throw ToolError("input_failed", "마우스 이벤트를 만들지 못했습니다.") }
         switch type {
-        case .leftMouseDown: webView.mouseDown(with: event)
+        case .leftMouseDown: if let page = webView as? PageView { page.pressLeftForAI(event) } else { webView.mouseDown(with: event) }
         case .leftMouseUp: webView.mouseUp(with: event)
         case .leftMouseDragged: webView.mouseDragged(with: event)
         case .rightMouseDown: (webView as? PageView)?.pressRightForAI(event)

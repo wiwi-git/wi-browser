@@ -16,7 +16,8 @@ enum FillFormTool: Tool {
         for field in fields {
             let ref = try call.ref(field.ref)
             do {
-                steps.append((ref, try await plan(field, ref, in: tab, call)))
+                let follows = steps.contains { if case .choose = $0.step { true } else { false } }
+                steps.append((ref, try await plan(field, ref, follows: follows, in: tab, call)))
             } catch let error as ToolError {
                 throw ToolError(error.code, "\(field.ref) 때문에 아무 칸도 채우지 않았습니다. \(error.message)")
             }
@@ -33,12 +34,14 @@ enum FillFormTool: Tool {
         return try await call.changes(in: tab, since: before)
     }
 
-    private static func plan(_ field: ToolArguments.Field, _ ref: ElementRef, in tab: Tab, _ call: ToolCall) async throws -> Step {
+    private static func plan(_ field: ToolArguments.Field, _ ref: ElementRef, follows: Bool, in tab: Tab, _ call: ToolCall) async throws -> Step {
         guard let value = field.value else {
             throw ToolError("bad_arguments", "\(field.ref)의 value가 없습니다. 글, 드롭다운의 항목 이름, true나 false를 넣으세요.")
         }
         let spot = try await PageReader.locate(ref, in: tab.page).spot
         try PolicyGate.checkTyping(secret: spot.secret == true)
+        // 앞의 드롭다운을 골라야 항목이 생기는 드롭다운은 채울 때 확인한다. 예: 시/도와 시/군/구.
+        if spot.tag == "select", follows { return .choose(value) }
         if spot.disabled == true { throw ToolError("disabled", "지금은 바꿀 수 없는 칸입니다: \(field.ref)") }
         if spot.tag == "select" {
             try await PageReader.checkOption(value, ref, in: tab.page)
@@ -57,7 +60,12 @@ enum FillFormTool: Tool {
     private static func fill(_ ref: ElementRef, _ step: Step, in tab: Tab, _ call: ToolCall) async throws {
         switch step {
         case .write(let text): try await call.write(text, into: ref, in: tab)
-        case .choose(let option): try await call.choose(option, from: ref, in: tab)
+        case .choose(let option):
+            // 앞 칸을 고른 뒤 항목을 서버에서 받아 오기도 한다.
+            for _ in 0..<15 where (try? await PageReader.checkOption(option, ref, in: tab.page)) == nil {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            try await call.choose(option, from: ref, in: tab)
         case .check(let wanted):
             // 앞 칸을 채우면서 페이지가 스스로 바꿨을 수 있으므로 지금 상태를 본다.
             if try await PageReader.locate(ref, in: tab.page).spot.checked == wanted { return }

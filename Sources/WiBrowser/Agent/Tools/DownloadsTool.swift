@@ -15,7 +15,7 @@ enum DownloadsTool: Tool {
             try await Task.sleep(for: .milliseconds(200))
         }
         var lines = session.downloads.map(line)
-        lines += session.refusedDownloads.map { "사용자가 거절함 · \($0)" }
+        lines += session.missedDownloads
         if waiting() > 0 { lines.append("사용자의 승인이나 서버의 응답을 기다리는 파일 \(waiting())개") }
         if tabs().contains(where: \.awaitsResponse) { lines.append("아직 서버의 응답을 기다리는 탭이 있습니다. downloads를 다시 부르세요.") }
         // 파일 이름은 서버가 정하므로 신뢰하지 않는다.

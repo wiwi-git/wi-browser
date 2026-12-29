@@ -4,6 +4,8 @@ import WebKit
 /// AI 탭의 웹뷰. AI가 조작할 때 맥의 메뉴와 끌기가 사용자의 마우스를 붙잡지 않게 한다. 사용자의 조작은 그대로 둔다.
 final class PageView: WKWebView {
     private var blocksMenu = false
+    /// 마지막으로 왼쪽 단추를 누른 것이 AI인지.
+    private var isPressedByAI = false
     private var capturesDrag = false
     private var capturedDrag: NSPasteboard?
 
@@ -26,7 +28,13 @@ final class PageView: WKWebView {
         super.rightMouseDown(with: event)
     }
 
+    func pressLeftForAI(_ event: NSEvent) {
+        isPressedByAI = true
+        super.mouseDown(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        isPressedByAI = false
         if event.modifierFlags.contains(.control) { blocksMenu = false }
         super.mouseDown(with: event)
     }
@@ -55,7 +63,7 @@ final class PageView: WKWebView {
     var hasCapturedDrag: Bool { capturedDrag != nil }
 
     /// 받아 둔 끌기를 `path`를 따라 옮겨 놓는다. 페이지가 시작한 끌기가 없으면 false.
-    func dropCaptured(along path: [CGPoint]) async -> Bool {
+    func dropCaptured(along path: [CGPoint], mayDrop: @MainActor () async -> Bool) async -> Bool {
         guard let pasteboard = capturedDrag, let window, let last = path.last else { return false }
         let drag = DragInfo(pasteboard: pasteboard, window: window, source: self)
         var isInside = false
@@ -67,7 +75,7 @@ final class PageView: WKWebView {
             isInside = true
             try? await Task.sleep(for: .milliseconds(25))
         }
-        let accepted = !operation.isEmpty && !Task.isCancelled
+        let isAllowed = await mayDrop(), accepted = !operation.isEmpty && isAllowed
         if accepted, prepareForDragOperation(drag) { _ = performDragOperation(drag) } else { draggingExited(drag) }
         try? await Task.sleep(for: .milliseconds(100))
         endDrag(at: window.convertPoint(toScreen: drag.draggingLocation), accepted ? operation : [])
@@ -94,8 +102,8 @@ final class PageView: WKWebView {
             view, image, point, offset, event, pasteboard, source, slidesBack in
             if let page = view as? PageView, page.capturesDrag {
                 page.capturedDrag = pasteboard
-            } else if let page = view as? PageView, NSEvent.pressedMouseButtons & 1 == 0 {
-                // 사용자가 누르고 있지 않으니 이미 멈춘 AI의 끌기가 늦게 온 것이다.
+            } else if let page = view as? PageView, page.isPressedByAI {
+                // 이미 멈춘 AI의 끌기가 늦게 왔다. 맥에 넘기면 사용자의 마우스에 붙는다.
                 page.endDrag(at: .zero, [])
             } else {
                 callOriginal(view, selector, image, point, offset, event, pasteboard, source, slidesBack)

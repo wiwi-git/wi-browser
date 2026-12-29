@@ -45,6 +45,7 @@ extension TabEvents: WKNavigationDelegate {
 
     private func start(_ download: WKDownload, in webView: WKWebView) {
         let rules = tab(webView)?.rules
+        rules?.downloadBegan()
         store?.downloads.start(download) { rules?.didStart($0) }
     }
 
@@ -92,6 +93,7 @@ extension TabEvents: WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let tab = tab(webView) else { return }
+        tab.awaitsResponse = false
         defer { tab.lastCrash = .now }
         // 바로 또 죽는 페이지를 끝없이 다시 열지 않는다.
         if let last = tab.lastCrash, Date.now.timeIntervalSince(last) < 30 {

@@ -19,7 +19,10 @@ enum DragTool: Tool {
         return try await call.act(on: tab) {
             let (ends, permit) = try await call.aim(with: permit, at: points)
             async let cursor: Void = call.pointCursor(in: tab, at: ends[1], box: nil)
-            try await InputDriver.drag(from: ends[0], to: ends[1], with: permit)
+            try await InputDriver.drag(from: ends[0], to: ends[1], with: permit) {
+                guard let place = try? await PageReader.intent(at: ends[1], in: tab.page) else { return false }
+                return permit.coversDrop(on: place)
+            }
             await cursor
         }
     }
@@ -49,16 +52,19 @@ enum DragTool: Tool {
         }
     }
 
+    /// 마우스를 올리면 살짝 떠오르는 카드가 있어 조금은 봐준다.
+    private static func isNear(_ a: CGPoint, _ b: CGPoint, _ distance: Double = 3) -> Bool { hypot(a.x - b.x, a.y - b.y) < distance }
+
     /// 한쪽을 찾느라 스크롤하면 다른 쪽이 움직이므로, 둘 다 제자리에 있을 때의 좌표를 쓴다.
     private static func place(_ from: End, _ to: End, in tab: Tab) async throws -> [CGPoint] {
         _ = try await from.find(in: tab)
         _ = try await to.find(in: tab)
         let start = try await from.find(in: tab).point, end = try await to.find(in: tab).point
-        guard try await from.find(in: tab).point == start, try await to.find(in: tab).point == end else {
+        guard isNear(try await from.find(in: tab).point, start), isNear(try await to.find(in: tab).point, end) else {
             throw ToolError("not_visible", "끌 곳과 놓을 곳이 한 화면에 보이지 않습니다. scroll로 둘 다 보이게 하세요.")
         }
         // 제자리에서 눌렀다 떼면 끌기가 아니라 클릭이다.
-        guard hypot(end.x - start.x, end.y - start.y) >= 6 else {
+        guard !isNear(start, end, 6) else {
             throw ToolError("bad_arguments", "끌 곳과 놓을 곳이 같습니다. 누르려면 click을 쓰세요.")
         }
         return [start, end]

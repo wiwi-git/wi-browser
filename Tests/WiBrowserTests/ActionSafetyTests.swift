@@ -148,4 +148,84 @@ extension BrowserTests {
         #expect(byPoint.asked.count == 1, "\(byPoint.asked)")
         #expect(try await script(session, "return o.textContent") == "지워짐")
     }
+
+    @Test func 이름이_같아도_다른_버튼이면_누르지_않는다() async throws {
+        let session = trusted(7)
+        let (router, _, _) = try await open("""
+            <style>button{display:block;height:40px}</style><div id=rows><button onclick="o.textContent='A'">삭제</button></div><p id=o>없음</p>
+            """, session)
+        _ = await call(router, session, "screenshot")
+        let at = try await center(session, "button"), tab = try #require(session.currentTab)
+        let swapped = try await call(router, session, "click_at", answering: .allow, before: {
+            _ = try await tab.webView.evaluateJavaScript(
+                "rows.insertAdjacentHTML('afterbegin', `<button onclick=\"o.textContent='B'\">삭제</button>`); 1")
+        }, ["x": Double(at.x), "y": Double(at.y)])
+        #expect(swapped.response.text.contains("stale_ref"), "\(swapped.response.text)")
+        #expect(try await script(session, "return o.textContent") == "없음")
+    }
+
+    @Test func 끌기_시작하면_나타나는_휴지통에_놓지_않는다() async throws {
+        for draggable in ["true", "false"] {
+            let session = trusted(7)
+            let (router, page, _) = try await open("""
+                <style>div,section{width:200px;height:40px;background:#ddd} #trash{display:none}</style>
+                <div role=button id=card draggable=\(draggable)>카드</div><br><br><section id=box><div role=button id=place>자리</div><div id=trash>🗑</div></section><p id=o>없음</p>
+                <script>const show = () => { trash.style.display = 'block'; place.style.display = 'none'; };
+                card.ondragstart = e => { e.dataTransfer.setData('text/plain', 'x'); show(); };
+                if (!card.draggable) card.onmousedown = show;
+                box.ondragover = e => e.preventDefault(); box.ondrop = () => o.textContent = '지워짐'; box.onmouseup = () => o.textContent = '지워짐';</script>
+                """, session)
+            let done = await callAnswering(
+                .allow, router, session, "drag", ["ref": try ref(page, "카드"), "to_ref": try ref(page, "자리")])
+            #expect(done.asked.isEmpty && done.text.contains("놓지 않았습니다"), "\(done.text)")
+            #expect(try await script(session, "return o.textContent") == "없음", "draggable=\(draggable)")
+        }
+    }
+
+    @Test func 더블클릭의_두_번째도_확인한다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <button id=a style="position:absolute;top:80px" onclick="b.style.display='block'">열기</button>
+            <button id=b style="position:absolute;top:80px;display:none" onclick="o.textContent='지워짐'">삭제</button><p id=o>없음</p>
+            <button ondblclick="o.textContent='두 번'">보통</button>
+            """, session)
+        let twice = await callAnswering(.allow, router, session, "click", ["ref": try ref(page, "열기"), "double": true])
+        #expect(twice.text.contains("두 번째는 누르지"), "\(twice.text)")
+        #expect(try await script(session, "return o.textContent") == "없음")
+        _ = await call(router, session, "click", ["ref": try ref(page, "보통"), "double": true])
+        #expect(try await script(session, "return o.textContent") == "두 번")
+    }
+
+    @Test func 올리면_모양이_바뀌는_버튼도_한_번만_묻는다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <button id=del-item class=icon style="width:60px;height:40px" data-action=delete onmouseover="this.className='icon hovered'" onclick="o.textContent='지워짐'"></button><p id=o>없음</p>
+            <button>끝</button>
+            """, session)
+        let number = try #require(page.firstMatch(of: /\[(e\d+)\] 버튼 ""/)).1
+        let once = await callAnswering(.allow, router, session, "click", ["ref": String(number)])
+        #expect(once.asked.count == 1, "\(once.asked)")
+        #expect(try await script(session, "return o.textContent") == "지워짐")
+    }
+
+    @Test func 상자_가운데의_드롭다운은_누르지_않는다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <div role=button aria-label=상자 style="width:300px;height:60px"><select style="width:300px;height:60px"><option>하나</select></div>
+            """, session)
+        let box = await callAnswering(.allow, router, session, "click", ["ref": try ref(page, "상자")])
+        #expect(box.text.contains("use_select"), "\(box.text)")
+    }
+
+    @Test func 앞의_드롭다운이_만드는_항목도_채운다() async throws {
+        let session = trusted(7)
+        let (router, page, _) = try await open("""
+            <label>시도 <select id=a onchange="setTimeout(() => { b.disabled = false; b.innerHTML = '<option>강남구<option>서초구'; }, 400)"><option>선택<option>서울</select></label>
+            <label>구 <select id=b disabled><option>먼저 시도를 고르세요</select></label>
+            """, session)
+        let filled = await call(router, session, "fill_form", ["fields": [
+            ToolArguments.Field(ref: try ref(page, "시도"), value: "서울"), .init(ref: try ref(page, "구"), value: "서초구"),
+        ]])
+        #expect(try await script(session, "return a.value + b.value") == "서울서초구", "\(filled.text)")
+    }
 }

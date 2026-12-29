@@ -96,7 +96,7 @@ enum Risk: String {
     }
 
     /// 놓는 곳에는 내용이 함께 들어 있으므로 이름 전체가 동작일 때만 고른다.
-    private static func drop(_ intent: Intent) -> Risk? {
+    static func drop(_ intent: Intent) -> Risk? {
         intent.trash ? .delete : of(text: intent.name, whole: true)
     }
 

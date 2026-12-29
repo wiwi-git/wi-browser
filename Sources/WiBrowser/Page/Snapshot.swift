@@ -22,7 +22,7 @@ struct Snapshot: Sendable {
     struct Line: Sendable, Equatable {
         let text: String
         let inView: Bool
-        /// 페이지에 적힌 글과 상태. 앱이 붙인 번호와 역할은 뺀다.
+        /// 페이지에 적힌 글과 상태. 앱이 붙인 번호, 역할, 제목과 목록 표시는 뺀다.
         var content: [String] = []
         static func == (a: Line, b: Line) -> Bool { a.text == b.text }
     }
@@ -42,7 +42,7 @@ struct Snapshot: Sendable {
                 let inView = visible && item.v
                 switch item.k {
                 case .text:
-                    lines.append(Line(text: indent + (item.s ?? ""), inView: inView, content: [item.s ?? ""]))
+                    lines.append(Line(text: indent + (item.s ?? ""), inView: inView, content: [(item.s ?? "").replacing(/^(#{1,6} |- )/, with: "")]))
                 case .element:
                     elements += 1
                     let state = item.x.flatMap { $0.isEmpty ? nil : " " + $0 } ?? ""

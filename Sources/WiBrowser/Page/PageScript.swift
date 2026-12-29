@@ -224,7 +224,7 @@ enum PageScript {
   };
   // 놓으면 지워지는 자리인지. 휴지통은 그림뿐일 때가 많아 바깥 상자의 id와 class까지 본다.
   const isTrash = hit => {
-    let near = hit ? ownLabel(hit) : '';
+    let near = ownLabel(hit);
     for (let n = hit, i = 0; n && n !== document.body && i < 4; n = parentOf(n)) {
       if (n.nodeType !== 1) continue;
       i++;
@@ -233,7 +233,11 @@ enum PageScript {
     near = near.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ');
     return /휴지통|쓰레기통|삭제|🗑|\b(trash|trashcan|recycle|delete|remove|discard)\b/iu.test(near);
   };
-  const intentOf = hit => ({ ...targetOf(hit), trash: isTrash(hit) });
+  // `under`는 그 자리에 겹쳐 있는 요소들. 끄는 동안에는 따라다니는 그림이 휴지통을 가린다.
+  const intentOf = (hit, under = []) => {
+    const { el, ...intent } = targetOf(hit);
+    return { ...intent, trash: [hit, ...under].some(isTrash), document: W.token, number: el ? numberOf(el) : 0 };
+  };
   const targetOf = hit => {
     let el = null;
     for (let n = hit; n && n !== document.body && !el; n = parentOf(n)) {
@@ -242,7 +246,7 @@ enum PageScript {
       if (roleOf(n, getComputedStyle(n), !!parent && getComputedStyle(parent).cursor === 'pointer')) el = n;
     }
     el ||= hit?.closest?.('label')?.control;
-    if (!el) return { tag: hit?.localName || '', type: '', role: '', name: ownLabel(hit), hint: '', href: '', submit: false, editable: false, multiline: false, search: false, form: null, fields: [] };
+    if (!el) return { el: hit, tag: hit?.localName || '', type: '', role: '', name: ownLabel(hit), hint: '', href: '', submit: false, editable: false, multiline: false, search: false, form: null, fields: [] };
     const editable = isEditable(el), form = el.form || null, root = el.getRootNode();
     const mine = form ? editables(root).filter(e => e.form === form) : editables(root).filter(inView);
     const field = editable ? el : mine.find(e => e.localName !== 'select');
@@ -252,7 +256,7 @@ enum PageScript {
     const post = form && /^post$/i.test(submit && attr(el, 'formmethod') || attr(form, 'method'));
     const name = nameOf(el);
     return {
-      tag: el.localName, type: el.type || '', role: roleOf(el, getComputedStyle(el), false) || '', name,
+      el, tag: el.localName, type: el.type || '', role: roleOf(el, getComputedStyle(el), false) || '', name,
       hint: name ? '' : cut(squash([attr(el, 'data-testid'), attr(el, 'data-action'), attr(el, 'id'), attr(el, 'class')].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ')), 200),
       href: el.localName === 'a' && !/^#|^$/.test(attr(el, 'href')) ? el.href : '',
       submit, editable, multiline: editable && isMultiline(el), search: editable && search,
@@ -327,7 +331,7 @@ enum PageScript {
   W.at = (x, y) => {
     const el = deepElementAt(x, y);
     if (el && /^i?frame$/.test(el.localName)) { const o = origin(el); return { frame: frameIndex(el), x: x - o.x, y: y - o.y }; }
-    return { intent: intentOf(el) };
+    return { intent: intentOf(el, document.elementsFromPoint(x, y).slice(0, 8)) };
   };
   W.rect = n => {
     const el = elementOf(n);

@@ -92,10 +92,14 @@ enum PageReader {
         return (point, placed)
     }
 
+    private struct Place: Decodable { var path: [Int]?; var token: String }
+
     private static func frame(at path: [Int], in page: Page) async throws -> WKFrameInfo? {
         if path.isEmpty { return nil }
-        for frame in page.frames.values where !frame.isMainFrame {
-            if let found = try? await run([Int]?.self, "__wi.path()", in: frame, of: page), found == path { return frame }
+        for (token, frame) in page.frames where !frame.isMainFrame {
+            guard let found = try? await run(Place.self, "({ path: __wi.path(), token: __wi.token })", in: frame, of: page) else { continue }
+            // 프레임이 다른 문서로 이동했으면 도메인이 옛것이다. 새 문서는 자기 토큰으로 따로 등록된다.
+            if found.token == token, found.path == path { return frame }
         }
         throw stale
     }

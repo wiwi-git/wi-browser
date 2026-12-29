@@ -29,8 +29,8 @@ final class Session: Identifiable {
     var handover: Handover?
     /// 이 AI가 받은 파일.
     @ObservationIgnored private(set) var downloads: [DownloadItem] = []
-    /// 사용자가 받지 않기로 한 파일의 이름.
-    @ObservationIgnored private(set) var refusedDownloads: [String] = []
+    /// 승인받지 못해 받지 않은 파일과 이유.
+    @ObservationIgnored private(set) var missedDownloads: [String] = []
     var connected = true
 
     // 권한. PolicyGate만 바꾼다.
@@ -70,7 +70,7 @@ final class Session: Identifiable {
     }
 
     func received(_ item: DownloadItem) { downloads.append(item) }
-    func refused(download name: String) { refusedDownloads.append(name) }
+    func missed(download reason: String) { missedDownloads.append(reason) }
 
     func begin(_ title: String) -> Entry {
         let entry = Entry(title)
