@@ -11,6 +11,11 @@ final class AITabRules: TabRules {
     /// 마지막으로 위험 동작을 승인받은 시각. 그 동작이 띄운 확인창만 사용자에게 다시 묻는다.
     var lastApproval: Date?
     private var cursor: AICursor?
+    private var askingDownloads = 0
+    /// 허용했지만 아직 파일이 정해지지 않은 다운로드. 그사이 다른 곳으로 이동하면 시작하지 않으므로 오래 기다리지 않는다.
+    private var allowedDownloads: [Date] = []
+    /// 승인이나 서버의 응답을 기다리는 다운로드의 수. 탭을 닫으면 함께 사라진다.
+    var waitingDownloads: Int { askingDownloads + allowedDownloads.count { Date.now.timeIntervalSince($0) < 20 } }
 
     init(session: Session, agents: Agents) {
         self.session = session
@@ -42,15 +47,19 @@ final class AITabRules: TabRules {
     func allowsDownload(_ url: URL?) async -> Bool {
         guard let agents, !session.isPaused else { return false }
         let name = PolicyGate.oneLine(url?.lastPathComponent ?? "", 80), host = url?.host() ?? ""
-        session.expectDownload()
+        askingDownloads += 1
+        defer { askingDownloads -= 1 }
         notices.append("다운로드는 사용자의 승인을 기다리는 중입니다: \(name)")
         let answer = await agents.approvals.ask(
             "\(session.label)이(가) \(host)에서 파일을 받으려고 합니다", detail: name, session: session)
         notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다. downloads로 기다리세요: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
-        if answer != .allow { session.settleDownload(nil) }
+        if answer == .allow { allowedDownloads.append(.now) } else { session.refused(download: name) }
         return answer == .allow
     }
-    func didStart(_ download: DownloadItem) { session.settleDownload(download) }
+    func didStart(_ download: DownloadItem) {
+        if !allowedDownloads.isEmpty { allowedDownloads.removeFirst() }
+        session.received(download)
+    }
 
     func credential(for challenge: URLAuthenticationChallenge, in tab: Tab) async -> URLCredential? {
         notices.append("서버 로그인창을 막았습니다. 사용자가 직접 로그인해야 합니다: \(challenge.protectionSpace.host)")

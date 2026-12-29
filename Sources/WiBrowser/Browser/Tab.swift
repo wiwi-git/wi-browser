@@ -29,6 +29,8 @@ final class Tab: Identifiable {
     var blockedCertificate: CertificateExceptions.Entry?
     var shownURL: URL? { failedURL ?? url }
 
+    /// 이동을 시작했지만 서버의 응답이 아직 없다. 무엇을 줄지, 파일인지 알 수 없는 때다.
+    @ObservationIgnored var awaitsResponse = false
     @ObservationIgnored var lastCrash: Date?
     /// 방문 기록에 마지막으로 남긴 주소.
     @ObservationIgnored var recordedURL: URL?

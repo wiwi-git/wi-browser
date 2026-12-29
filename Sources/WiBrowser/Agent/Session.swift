@@ -29,8 +29,8 @@ final class Session: Identifiable {
     var handover: Handover?
     /// 이 AI가 받은 파일.
     @ObservationIgnored private(set) var downloads: [DownloadItem] = []
-    /// 승인이나 서버의 응답을 기다려 아직 파일이 정해지지 않은 것.
-    @ObservationIgnored private(set) var expectedDownloads = 0
+    /// 사용자가 받지 않기로 한 파일의 이름.
+    @ObservationIgnored private(set) var refusedDownloads: [String] = []
     var connected = true
 
     // 권한. PolicyGate만 바꾼다.
@@ -69,12 +69,8 @@ final class Session: Identifiable {
         refusedSites.removeAll()
     }
 
-    func expectDownload() { expectedDownloads += 1 }
-    /// `item`이 nil이면 받지 않기로 한 것이다.
-    func settleDownload(_ item: DownloadItem?) {
-        expectedDownloads = max(0, expectedDownloads - 1)
-        if let item { downloads.append(item) }
-    }
+    func received(_ item: DownloadItem) { downloads.append(item) }
+    func refused(download name: String) { refusedDownloads.append(name) }
 
     func begin(_ title: String) -> Entry {
         let entry = Entry(title)

@@ -50,13 +50,18 @@ extension TabEvents: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         tab(webView)?.clearError()
+        tab(webView)?.awaitsResponse = true
     }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { tab(webView)?.awaitsResponse = false }
 
     func webView(
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
     ) {
         // 다른 이동으로 취소됐거나(-999) 다운로드로 바뀐 것(WebKit 102)은 오류가 아니다.
         let error = error as NSError
+        // 새 이동이 앞의 이동을 취소한 것이면 응답은 아직 기다리는 중이다.
+        if error.code != NSURLErrorCancelled || !webView.isLoading { tab(webView)?.awaitsResponse = false }
         if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) { return }
         guard let tab = tab(webView) else { return }
         tab.failedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL

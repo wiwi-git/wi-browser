@@ -183,7 +183,8 @@ extension BrowserTests {
         _ = await call(router, session, "click", ["ref": try ref(page, "받기")])
         await eventually("다시 묻는다") { !agents.approvals.pending.isEmpty }
         agents.approvals.answer(try #require(agents.approvals.pending.first).id, .deny)
-        await eventually("더 기다리지 않는다") { session.expectedDownloads == 0 }
+        let refused = await call(router, session, "downloads", ["timeout": 5])
+        #expect(refused.text.contains("거절함 · file"), "\(refused.text)")
         #expect(session.downloads.count == 1)
         withExtendedLifetime(server) {}
     }
@@ -218,5 +219,27 @@ extension BrowserTests {
         let found = await call(router, session, "find", ["pattern": "총액"])
         browser.store.close(try #require(session.currentTab))
         #expect(found.text.contains("1줄") && found.text.contains("loading: true"), "\(found.text)")
+    }
+
+    @Test func 늦은_응답과_닫힌_탭의_다운로드() async throws {
+        let session = trusted(7), headers = "Content-Type: text/csv\r\nContent-Disposition: attachment; filename=\"a.csv\""
+        let slow = try await TestServer(["/slow": (headers, "a")], delay: 2.5)
+        let (router, page, server) = try await open(
+            "<a href=/file>바로</a> <a href='\(slow.url("/slow"))'>느린 파일</a>", session, extra: ["/file": (headers, "a")])
+        // 서버가 늦게 답해도 없다고 하지 않는다.
+        _ = await call(router, session, "click", ["ref": try ref(page, "느린 파일")])
+        let late = await callAnswering(.allow, router, session, "downloads", ["timeout": 15])
+        #expect(late.asked.count == 1 && late.text.contains("완료 · "), "\(late.text)")
+
+        // 묻는 동안 다른 곳으로 가거나 탭을 닫으면, 허용해도 계속 기다리지 않는다.
+        let again = await call(router, session, "navigate", ["url": server.url("/").absoluteString])
+        _ = await call(router, session, "click", ["ref": try ref(again.text, "바로")])
+        await eventually("묻는다") { !agents.approvals.pending.isEmpty }
+        browser.store.close(try #require(session.currentTab))
+        if let request = agents.approvals.pending.first { agents.approvals.answer(request.id, .allow) }
+        let start = Date.now
+        let left = await call(router, session, "downloads", ["timeout": 10])
+        #expect(!left.text.contains("기다리는") && Date.now.timeIntervalSince(start) < 2, "\(left.text)")
+        withExtendedLifetime((server, slow)) {}
     }
 }

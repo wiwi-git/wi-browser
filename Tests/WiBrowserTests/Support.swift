@@ -8,7 +8,7 @@ import WebKit
 /// 정해 둔 응답만 주는 작은 HTTP 서버.
 final class TestServer: Sendable {
     let listener: NWListener
-    init(_ pages: [String: (headers: String, body: String)]) async throws {
+    init(_ pages: [String: (headers: String, body: String)], delay: Double = 0) async throws {
         listener = try NWListener(using: .tcp, on: .any)
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
@@ -24,7 +24,9 @@ final class TestServer: Sendable {
                 let cookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") } ?? "cookie: 없음"
                 let body = (page?.body ?? "없음").replacingOccurrences(of: "{{cookie}}", with: cookie)
                 let head = "HTTP/1.1 \(page != nil ? 200 : path == "/private" ? 401 : 404) OK\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\(page == nil && path == "/private" ? "WWW-Authenticate: Basic realm=\"test\"\r\n" : "")\(page?.headers ?? "Content-Type: text/html; charset=utf-8")\r\n\r\n"
-                connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+                DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                    connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+                }
             }
         }
         listener.start(queue: .global())
