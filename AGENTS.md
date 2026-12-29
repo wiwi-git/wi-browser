@@ -31,6 +31,7 @@
 ## 명령
 - `WiBrowser.xcodeproj`는 사용자가 Xcode에서 실행하고 Archive할 때 쓴다. 자동 검증은 `Package.swift`와 스크립트로 한다. 새 소스 파일은 폴더에 넣으면 양쪽에 들어가지만, 타깃이나 외부 패키지를 바꾸면 둘 다 고친다. 번들 ID와 버전은 프로젝트에 적힌 값 하나를 스크립트도 쓴다. 번들 ID를 바꾸면 웹 로그인 저장 위치가 달라져 다시 로그인해야 한다.
 - 앱 만들기: `scripts/bundle.sh [debug|release]` → `build/WiBrowser.app`
+- 앱 아이콘: `Sources/WiBrowser/AppIcon.icon`. Xcode에 든 Icon Composer로 열어 고친다. 두 사람이 획 하나를 함께 써서 w(we), 옆의 한 사람이 i이고, 머리 셋은 브라우저 창의 버튼 셋이다.
 - 단위 테스트: `swift test`
 - 실제 앱 검증: `scripts/e2e.py`, 2단계 도구는 `--tools`, 승인과 숨은 지시문은 `--safety`, 창을 최소화한 상태는 `--minimized`(함께 쓸 수 있음), 재실행 후 로그인 유지와 두 번 켜기는 `--restart`, 끝난 뒤 남는 프로세스는 `--exit`(다른 검증이 끝난 뒤 혼자). 먼저 앱을 만들어야 한다. 별도 폴더와 임시 프로필을 쓰므로 실행 중인 앱과 부딪히지 않는다.
 - 사용자가 앱을 쓰는 중이면 끄지 말고 다른 곳에 만든다: `scripts/bundle.sh debug <경로>/Wi.app`, `WI_APP=<경로>/Wi.app scripts/e2e.py`

@@ -25,6 +25,13 @@ if grep -q '\$(' "$app/Contents/Info.plist"; then
   echo "Info.plist에 채우지 못한 값이 있습니다." >&2
   exit 1
 fi
+mkdir -p "$app/Contents/Resources"
+if ! message="$(xcrun actool Sources/WiBrowser/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon \
+  --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null 2>&1)" ||
+  [ ! -f "$app/Contents/Resources/Assets.car" ]; then
+  echo "아이콘을 만들지 못했습니다. $message" >&2
+  exit 1
+fi
 sign="${WI_SIGN:--}"
 if [ "$sign" = "-" ]; then
   codesign --force --sign - "$app/Contents/MacOS/wi-mcp"
