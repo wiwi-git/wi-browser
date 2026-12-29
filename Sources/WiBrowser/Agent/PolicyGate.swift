@@ -1,5 +1,13 @@
 import Foundation
+import WebKit
 import WiProtocol
+
+/// 권한 검사를 통과했다는 증거. 이 파일에서만 만들 수 있어, 검사를 빠뜨린 도구는 컴파일되지 않는다.
+struct Authorization: InputPermit {
+    let tab: Tab
+    var webView: WKWebView { tab.webView }
+    fileprivate init(_ tab: Tab) { self.tab = tab }
+}
 
 /// 모든 도구 호출이 지나는 권한 검사. AI나 브리지가 보낸 값으로는 허용되지 않는다.
 @MainActor
@@ -29,9 +37,30 @@ final class PolicyGate {
         if permissions.level(host) == .block { throw Self.blocked }
     }
 
+    /// 무엇을 누르는지 앱이 직접 확인하고 권한을 검사한다. 사용자를 기다리는 동안 내용이 바뀌면 거절한다.
+    func authorize(
+        _ session: Session, _ tab: Tab, key: String? = nil, _ read: () async throws -> Intent
+    ) async throws -> Authorization {
+        while true {
+            let intent = try await read()
+            let risk = Risk.of(intent, key: key)
+            let top = tab.host
+            var hosts = [top]
+            if let inner = intent.host, !inner.isEmpty, inner != top { hosts.append(inner) }
+            guard try await checkAct(session, hosts: hosts, intent: intent, risk: risk) else { return Authorization(tab) }
+            // 사이트만 허용받았으면, 기다리는 동안 버튼이 바뀌었을 수 있으니 처음부터 다시 본다.
+            if risk == nil { continue }
+            guard tab.host == top, try await read() == intent else {
+                throw ToolError("stale_ref", "승인을 기다리는 동안 페이지가 바뀌어 실행하지 않았습니다. snapshot을 다시 호출하세요.")
+            }
+            tab.lastApproval = .now
+            return Authorization(tab)
+        }
+    }
+
     /// 조작을 허용한다. 사용자에게 물었으면 true.
     /// `hosts`는 페이지의 도메인과, 요소가 다른 도메인의 프레임에 있으면 그 도메인.
-    func checkAct(_ session: Session, hosts: [String], intent: Intent, risk: Risk?) async throws -> Bool {
+    private func checkAct(_ session: Session, hosts: [String], intent: Intent, risk: Risk?) async throws -> Bool {
         let hosts = hosts.map(SitePermissions.normalize)
         for host in hosts { try checkRead(host) }
         let missing = hosts.filter { permissions.level($0) != .act && !session.grantedSites.contains($0) }
@@ -69,11 +98,14 @@ final class PolicyGate {
         if answer == .deny { throw ToolError("denied", "사용자가 이 주소를 여는 것을 허용하지 않았습니다. 사용자에게 알리세요.") }
     }
 
-    func checkUpload(_ session: Session, host: String, file: (url: URL, size: Int)) async throws {
+    func authorizeUpload(
+        _ session: Session, _ tab: Tab, host: String, file: (url: URL, size: Int)
+    ) async throws -> Authorization {
         try checkRead(host)
         let size = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
         let answer = try await ask(session, "\(session.label)이(가) \(host)에 파일을 올리려고 합니다", "\(file.url.path) (\(size))")
         if answer == .deny { throw ToolError("denied", "사용자가 파일 업로드를 허용하지 않았습니다. 다른 방법으로 시도하지 마세요.") }
+        return Authorization(tab)
     }
 
     private func ask(

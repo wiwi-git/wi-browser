@@ -45,6 +45,9 @@ private func eventually(_ what: Comment, seconds: Double = 8, at location: Sourc
 
 private let html = "Content-Type: text/html; charset=utf-8"
 
+/// 사용자가 직접 누르는 것을 흉내 낸다.
+private struct UserPermit: InputPermit { let webView: WKWebView }
+
 @MainActor @Suite(.serialized)
 struct BrowserTests {
     let paths: AppPaths
@@ -228,7 +231,7 @@ extension BrowserTests {
         let tab = store.selected!
         browser.go(server.url("/").absoluteString)
         await eventually("열기") { tab.url?.path() == "/" && !tab.isLoading }
-        try await InputDriver.click(at: CGPoint(x: 30, y: 30), in: tab.webView)
+        try await InputDriver.click(at: CGPoint(x: 30, y: 30), with: UserPermit(webView: tab.webView))
         await eventually("파일이 전달된다") { tab.title.precomposedStringWithCanonicalMapping == "wi-첨부.txt내용" }
     }
 

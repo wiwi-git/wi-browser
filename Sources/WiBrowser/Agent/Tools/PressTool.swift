@@ -18,7 +18,7 @@ enum PressTool: Tool {
         guard try await PageReader.locate(ref, in: tab).spot.editable == true else {
             throw ToolError("no_focus", "글을 쓰는 칸만 ref로 선택할 수 있습니다. ref 없이 누르거나 click을 쓰세요.")
         }
-        try await call.authorize(tab) { try await PageReader.intent(of: ref, in: tab) }
-        try await call.perform(on: tab) { try await call.focus(ref, in: tab) }
+        let permit = try await call.authorize(tab) { try await PageReader.intent(of: ref, in: tab) }
+        try await call.perform(on: tab) { try await call.focus(ref, with: permit) }
     }
 }

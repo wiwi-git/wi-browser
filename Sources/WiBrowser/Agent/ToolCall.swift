@@ -46,23 +46,8 @@ struct ToolCall {
 
     func checkRead(_ tab: Tab) throws { try store.gate.checkRead(tab.host) }
 
-    /// 무엇을 누르는지 앱이 직접 확인하고 권한을 검사한다. 사용자를 기다리는 동안 내용이 바뀌면 거절한다.
-    func authorize(_ tab: Tab, key: String? = nil, _ read: () async throws -> Intent) async throws {
-        while true {
-            let intent = try await read()
-            let risk = Risk.of(intent, key: key)
-            let top = tab.host
-            var hosts = [top]
-            if let inner = intent.host, !inner.isEmpty, inner != top { hosts.append(inner) }
-            guard try await store.gate.checkAct(session, hosts: hosts, intent: intent, risk: risk) else { return }
-            // 사이트만 허용받았으면, 기다리는 동안 버튼이 바뀌었을 수 있으니 처음부터 다시 본다.
-            if risk == nil { continue }
-            guard tab.host == top, try await read() == intent else {
-                throw ToolError("stale_ref", "승인을 기다리는 동안 페이지가 바뀌어 실행하지 않았습니다. snapshot을 다시 호출하세요.")
-            }
-            tab.lastApproval = .now
-            return
-        }
+    func authorize(_ tab: Tab, key: String? = nil, _ read: () async throws -> Intent) async throws -> Authorization {
+        try await store.gate.authorize(session, tab, key: key, read)
     }
 
     // MARK: 조작
@@ -88,28 +73,28 @@ struct ToolCall {
         try await Task.sleep(for: .milliseconds(100))
     }
 
-    func press(_ ref: ElementRef, in tab: Tab, count: Int = 1) async throws {
-        let (point, spot) = try await PageReader.locate(ref, in: tab)
-        try await press(at: point, box: spot.box?.rect, in: tab, count: count)
+    func press(_ ref: ElementRef, count: Int = 1, with permit: Authorization) async throws {
+        let (point, spot) = try await PageReader.locate(ref, in: permit.tab)
+        try await press(at: point, box: spot.box?.rect, count: count, with: permit)
     }
 
-    func press(at point: CGPoint, box: CGRect?, in tab: Tab, count: Int = 1) async throws {
-        await pointCursor(in: tab, at: point, box: box)
+    func press(at point: CGPoint, box: CGRect?, count: Int = 1, with permit: Authorization) async throws {
+        await pointCursor(in: permit.tab, at: point, box: box)
         try Task.checkCancellation()
-        try await InputDriver.click(at: point, in: tab.webView, count: count)
+        try await InputDriver.click(at: point, count: count, with: permit)
     }
 
     /// 지금 선택된 곳에 키를 보낸다. 무엇이 키를 받는지 보고 권한을 검사한다.
     func pressKey(_ key: String, in tab: Tab) async throws {
-        try await authorize(tab, key: key) { try await PageReader.focused(tab) }
-        try await perform(on: tab) { try InputDriver.press(key, in: tab.webView) }
+        let permit = try await authorize(tab, key: key) { try await PageReader.focused(tab) }
+        try await perform(on: tab) { try InputDriver.press(key, with: permit) }
     }
 
-    func focus(_ ref: ElementRef, in tab: Tab) async throws {
-        try await press(ref, in: tab)
+    func focus(_ ref: ElementRef, with permit: Authorization) async throws {
+        try await press(ref, with: permit)
         for _ in 0..<20 {
             try await Task.sleep(for: .milliseconds(50))
-            if try await PageReader.hasFocus(ref, in: tab) { return }
+            if try await PageReader.hasFocus(ref, in: permit.tab) { return }
         }
         throw ToolError("no_focus", "입력칸이 선택되지 않았습니다. snapshot을 다시 확인하세요.")
     }

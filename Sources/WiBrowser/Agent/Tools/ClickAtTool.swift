@@ -14,8 +14,8 @@ enum ClickAtTool: Tool {
         let hit = try await PageReader.intent(at: point, in: tab)
         call.note(hit.name.isEmpty ? "(\(Int(x)), \(Int(y)))" : "\"\(hit.name)\"")
         if hit.tag == "select" { throw ToolError("use_select", "드롭다운은 snapshot의 ref와 select로 고르세요.") }
-        try await call.authorize(tab) { try await PageReader.intent(at: point, in: tab) }
-        return try await call.act(on: tab) { try await call.press(at: point, box: nil, in: tab) }
+        let permit = try await call.authorize(tab) { try await PageReader.intent(at: point, in: tab) }
+        return try await call.act(on: tab) { try await call.press(at: point, box: nil, with: permit) }
     }
 
     /// 그림을 찍은 때와 같은 화면의 안쪽인지 본다.

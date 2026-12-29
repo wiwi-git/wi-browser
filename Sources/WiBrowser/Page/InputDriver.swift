@@ -11,7 +11,8 @@ enum InputDriver {
     private static var sentKeys: [TimeInterval] = []
     static func isOurs(_ event: NSEvent) -> Bool { sentKeys.contains(event.timestamp) }
 
-    static func click(at css: CGPoint, in webView: WKWebView, count: Int = 1) async throws {
+    static func click(at css: CGPoint, count: Int = 1, with permit: some InputPermit) async throws {
+        let webView = permit.webView
         try send(.mouseMoved, at: css, to: webView, count: 0)
         for index in 1...count {
             try send(.leftMouseDown, at: css, to: webView, count: index)
@@ -41,7 +42,8 @@ enum InputDriver {
     }
 
     /// 포커스된 칸의 글을 바꾼다. 입력기가 글을 확정할 때와 같은 경로를 쓴다.
-    static func insert(_ text: String, replacing: Bool, in webView: WKWebView) throws {
+    static func insert(_ text: String, replacing: Bool, with permit: some InputPermit) throws {
+        let webView = permit.webView
         guard let client = webView as? any NSTextInputClient else {
             throw ToolError("input_failed", "글을 넣을 수 없습니다.")
         }
@@ -86,7 +88,8 @@ enum InputDriver {
         return (key.code, key.characters, flags)
     }
 
-    static func press(_ name: String, in webView: WKWebView) throws {
+    static func press(_ name: String, with permit: some InputPermit) throws {
+        let webView = permit.webView
         let key = try parseKey(name)
         guard let window = webView.window else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {

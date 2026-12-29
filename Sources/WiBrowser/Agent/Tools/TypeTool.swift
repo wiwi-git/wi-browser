@@ -12,11 +12,11 @@ enum TypeTool: Tool {
         guard spot.editable == true, spot.disabled != true else {
             throw ToolError("not_editable", "글을 입력할 수 있는 칸이 아닙니다.")
         }
-        try await call.authorize(tab) { try await PageReader.intent(of: ref, in: tab) }
+        let permit = try await call.authorize(tab) { try await PageReader.intent(of: ref, in: tab) }
         let before = tab.lastSnapshot
         try await call.perform(on: tab) {
-            try await call.focus(ref, in: tab)
-            try InputDriver.insert(text, replacing: !call.arguments.flag("append"), in: tab.webView)
+            try await call.focus(ref, with: permit)
+            try InputDriver.insert(text, replacing: !call.arguments.flag("append"), with: permit)
         }
         if call.arguments.flag("submit") {
             try await Task.sleep(for: .milliseconds(100))

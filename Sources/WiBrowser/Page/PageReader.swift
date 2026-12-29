@@ -139,11 +139,13 @@ enum PageReader {
         return text
     }
 
-    static func select(_ option: String, _ ref: ElementRef, in tab: Tab) async throws {
-        struct Result: Decodable { var error: String?; var options: [String]? }
+    private struct Selection: Decodable { var error: String?; var options: [String]? }
+
+    static func select(_ option: String, _ ref: ElementRef, in tab: Tab, with permit: some InputPermit) async throws {
+        guard permit.webView === tab.webView else { throw ToolError("denied", "다른 탭의 허가로는 조작할 수 없습니다.") }
         let (_, frame) = try await target(ref, in: tab)
         let result = try await run(
-            Result.self, "__wi.select(n, option)", ["n": ref.number, "option": option], in: frame, of: tab)
+            Selection.self, "__wi.select(n, option)", ["n": ref.number, "option": option], in: frame, of: tab)
         switch result.error {
         case nil: return
         case "stale_ref": throw stale

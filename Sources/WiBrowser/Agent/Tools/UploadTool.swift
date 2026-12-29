@@ -10,12 +10,12 @@ enum UploadTool: Tool {
         // 누를 수 없는 요소면 사용자에게 묻기 전에 알린다.
         _ = try await PageReader.locate(ref, in: tab)
         call.note(file.url.lastPathComponent)
-        try await call.store.gate.checkUpload(call.session, host: host, file: file)
+        let permit = try await call.store.gate.authorizeUpload(call.session, tab, host: host, file: file)
         let (point, spot) = try await PageReader.locate(ref, in: tab)
         tab.approvedUpload = (file.url, host)
         defer { tab.approvedUpload = nil }
         return try await call.act(on: tab) {
-            try await call.press(at: point, box: spot.box?.rect, in: tab)
+            try await call.press(at: point, box: spot.box?.rect, with: permit)
             for _ in 0..<40 where tab.approvedUpload != nil { try await Task.sleep(for: .milliseconds(50)) }
             if tab.approvedUpload != nil {
                 throw ToolError("no_file_field", "눌러도 파일을 요청하지 않는 요소입니다. 파일 칸이나 첨부 버튼의 ref를 쓰세요.")
