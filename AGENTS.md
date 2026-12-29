@@ -16,6 +16,8 @@
 - **GPL/AGPL 코드를 복사하지 않는다.** cmux(GPL)와 BrowserOS(AGPL)는 동작 방식만 참고한다.
 
 ## 코드
+- 계층과 기능을 더할 곳은 `docs/ARCHITECTURE.md`를 따른다. 아래 계층에서 위 계층의 타입을 쓰지 않는다.
+- 입력 함수가 요구하는 `InputPermit`은 `PolicyGate`에서만 만든다.
 - UI와 WKWebView 접근은 `@MainActor`.
 - 페이지에 넣는 스크립트는 전용 `WKContentWorld`에서 실행한다.
 - 외부 의존성은 MCP Swift SDK만 쓴다. 추가하려면 ADR을 쓴다.

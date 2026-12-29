@@ -6,26 +6,39 @@ Claude / Codex
 wi-mcp          얇은 브리지. AI 앱이 실행한다
    │ JSON 줄 단위, Unix 소켓 (0600)
 WiBrowser.app
-   ├ ControlServer   연결 수락, AI별 세션
-   ├ PolicyGate      권한 검사, 승인, 일시정지
-   ├ ToolRouter      도구 실행, 탭별 순서 보장
-   ├ PageReader      스냅샷, 본문, 스크린샷
-   ├ InputDriver     네이티브 마우스, 키보드 이벤트
-   ├ Session         AI별 동작 기록, 일시정지 → 활동 패널
-   └ TabStore        WKWebView 탭, 프로필
+   ├ App            조립과 시작
+   ├ UI             창, 사이드바, 활동 패널, 연결 창
+   ├ Agent          AI 세션, 권한과 승인, 도구
+   │   └ Tools      도구 하나 = 파일 하나
+   ├ Browser        탭, 저장, 다운로드, 인증서
+   ├ Page           페이지 읽기, 네이티브 입력, 스크린샷
+   └ Integrations   Claude, Codex의 연결 설정
 ```
 
-**모든 도구 호출은 `PolicyGate`를 지난다.** 우회 경로를 만들지 않는다.
+의존은 위에서 아래로만 흐른다. `Page`는 탭을, `Browser`는 AI를 모른다. 이유와 규칙은 [ADR 0004](adr/0004-layers-and-tools.md)에 있고 `ArchitectureTests`가 확인한다.
+
+**모든 도구 호출은 `PolicyGate`를 지난다.** 입력 함수는 `InputPermit`을 요구하고, 그것은 `PolicyGate`만 만들 수 있다. 우회 경로를 만들지 않는다.
+
+## 도구 호출의 흐름
+`ControlServer`(연결) → `ToolRouter`(연결 승인, 일시정지, 기록) → 도구 파일 → `ToolCall`(탭 찾기, 권한, 결과 만들기) → `PolicyGate` → `InputDriver`
+
+## 기능을 더할 곳
+| 더할 것 | 고칠 곳 |
+|---|---|
+| AI 도구 | `WiProtocol/ToolCatalog`에 규격, `Agent/Tools/`에 파일, `ToolRegistry`에 한 줄. [MCP_TOOLS.md](MCP_TOOLS.md)도 고친다 |
+| 웹페이지가 요청하는 새로운 일 | `TabRules`에 항목 하나. 사용자 탭과 AI 탭이 각각 답한다 |
+| 방문 기록, 북마크 | `Browser`에 저장, `UI`에 화면 |
+| 다른 AI 앱 연결 | `Integrations` |
 
 ## 모듈 (Swift Package)
 
 | 타깃 | 역할 | 의존성 |
 |---|---|---|
 | `WiBrowser` | 앱 실행 파일. UI, WebKit | `WiProtocol` |
-| `WiProtocol` | 소켓 메시지 타입, 도구 이름과 인자 | 없음 |
+| `WiProtocol` | 소켓 메시지 타입, 도구 규격(이름, 설명, 인자) | 없음 |
 | `wi-mcp` | MCP 서버. 요청을 소켓으로 전달 | `WiProtocol`, MCP Swift SDK |
 
-Xcode 프로젝트 없이 SwiftPM과 번들 스크립트로 `.app`을 만든다. MCP SDK는 브리지에만 링크해 앱을 규격 변화에서 떼어 놓는다.
+자동 검증은 SwiftPM과 번들 스크립트로, Xcode 실행과 Archive는 `WiBrowser.xcodeproj`로 한다. 둘은 같은 소스 폴더를 쓴다. MCP SDK는 브리지에만 링크해 앱을 규격 변화에서 떼어 놓는다.
 
 ## 읽기: 스냅샷
 1. 격리된 `WKContentWorld`의 스크립트가 모든 프레임에서 돈다.

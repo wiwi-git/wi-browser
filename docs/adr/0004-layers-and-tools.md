@@ -9,7 +9,7 @@
 | 폴더 | 맡는 일 | 쓸 수 있는 계층 |
 |---|---|---|
 | `App` | 조립과 시작 | 전부 |
-| `UI` | 창, 사이드바, 활동 패널, 연결 창 | Agent, Browser, Integrations |
+| `UI` | 창, 사이드바, 활동 패널, 연결 창 | Agent, Browser, Page, Integrations |
 | `Agent` | AI 세션, 권한과 승인, 도구 | Browser, Page |
 | `Browser` | 탭, 저장, 다운로드, 인증서 | Page |
 | `Page` | 페이지 읽기, 네이티브 입력, 스크린샷 | 없음 |
