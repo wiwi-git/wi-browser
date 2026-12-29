@@ -25,6 +25,8 @@ final class Tab: Identifiable {
     var isBlank = false
     /// 뒤에서 열려 사용자가 아직 보지 않은 탭.
     var isUnseen = false
+    /// 본문을 크게 보고 있으면 그 글의 주소.
+    var readerURL: URL?
     var loadError: String? {
         get { page.loadError }
         set { page.loadError = newValue }

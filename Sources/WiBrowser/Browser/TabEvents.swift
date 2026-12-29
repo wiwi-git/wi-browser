@@ -65,6 +65,8 @@ extension TabEvents: WKNavigationDelegate {
         tab(webView)?.awaitsResponse = false
         tab(webView)?.page.didChangeDocument()
         tab(webView)?.isBlank = false
+        tab(webView)?.readerURL = nil
+        if let store, tab(webView)?.rules.belongsToUser == true { webView.pageZoom = store.siteZoom.zoom(for: webView.url) }
         store?.readAloud.stop(for: webView)
     }
 

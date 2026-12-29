@@ -26,6 +26,7 @@ struct BrowserView: View {
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 0) {
                             NewTabNotice(store: browser.store)
+                            ReaderBar(browser: browser)
                             ReadAloudBar(reader: browser.store.readAloud)
                         }
                     }

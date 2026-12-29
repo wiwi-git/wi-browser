@@ -14,6 +14,8 @@ final class TabStore {
     let history: History
     let bookmarks: Bookmarks
     let readAloud: ReadAloud
+    let reader: Reader
+    @ObservationIgnored let siteZoom: SiteZoom
     let extensions: Extensions
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
@@ -35,6 +37,8 @@ final class TabStore {
         history = History(paths: paths)
         bookmarks = Bookmarks(paths: paths)
         readAloud = ReadAloud(paths: paths)
+        reader = Reader(paths: paths)
+        siteZoom = SiteZoom(paths: paths)
         archive = PrivateFile(path: paths.tabs, paths: paths)
         extensions = Extensions(paths: paths)
         let personal = Profile.personal.configuration(paths), ai = Profile.ai.configuration(paths)
@@ -94,7 +98,10 @@ final class TabStore {
         let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self, weak webView] in
             self?.recordVisit(webView)
             self?.saveSoon()
-            if let self, let tab = self.tab(for: webView) { self.extensions.didChange(tab) }
+            if let self, let tab = self.tab(for: webView) {
+                self.extensions.didChange(tab)
+                self.reader.follow(tab)
+            }
         }
         nextID += 1
         webView.onTranslate = { [weak self] in self?.translate($0) }

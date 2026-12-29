@@ -54,6 +54,7 @@ struct Toolbar: View {
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
+            icon("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
             icon("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)", isEnabled: tab?.isBlank == false) { browser.readAloud() }
             icon("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             icon("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }

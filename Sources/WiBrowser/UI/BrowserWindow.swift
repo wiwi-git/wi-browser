@@ -119,6 +119,26 @@ final class BrowserWindow: NSObject {
     }
     @objc func stopReading() { store.readAloud.stop() }
 
+    @objc func toggleReader() {
+        guard let tab = store.selected else { return }
+        // 읽던 문장은 바뀌는 화면에 없다.
+        store.readAloud.stop(for: tab.webView)
+        if tab.readerURL != nil {
+            store.reader.close(tab)
+            return Announcer.say("원래 페이지")
+        }
+        Task {
+            await store.reader.open(tab)
+            guard tab.readerURL != nil else { return }
+            Announcer.say("본문 크게 보기")
+            // 화살표와 스페이스로 바로 넘길 수 있게 한다.
+            if tab === store.selected { window.makeFirstResponder(tab.webView) }
+        }
+    }
+    func setReaderTheme(_ theme: Reader.Theme) {
+        store.reader.change(.init(size: store.reader.style.size, theme: theme), in: store.tabs)
+    }
+
     @objc func toggleTranslator() {
         if translatorShown { return translator.hide() }
         widen()
@@ -193,9 +213,20 @@ final class BrowserWindow: NSObject {
         tab.clearError()
     }
     @objc func stop() { page?.stopLoading() }
-    @objc func zoomIn() { page.map { $0.pageZoom = min($0.pageZoom * 1.1, 3) } }
-    @objc func zoomOut() { page.map { $0.pageZoom = max($0.pageZoom / 1.1, 0.5) } }
-    @objc func zoomReset() { page?.pageZoom = 1 }
+    @objc func zoomIn() { zoom(1) }
+    @objc func zoomOut() { zoom(-1) }
+    @objc func zoomReset() { zoom(nil) }
+    /// 본문을 크게 보는 동안에는 그 글자 크기를 바꾼다. nil이면 처음 크기로 돌린다.
+    private func zoom(_ step: Int?) {
+        guard let tab = store.selected else { return }
+        if tab.readerURL != nil {
+            let reader = store.reader
+            if let step { reader.resize(step, in: store.tabs) } else { reader.change(.init(theme: reader.style.theme), in: store.tabs) }
+            return Announcer.say("글자 크기 \(Int(reader.style.size))")
+        }
+        store.siteZoom.set(step.map { tab.webView.pageZoom * pow(1.1, Double($0)) } ?? 1, in: tab, of: store.tabs)
+        Announcer.say("확대 \(Int((tab.webView.pageZoom * 100).rounded()))%")
+    }
     @objc func nextTab() { step(1) }
     @objc func previousTab() { step(-1) }
     private func step(_ offset: Int) {

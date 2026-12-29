@@ -32,6 +32,8 @@ WiBrowser.app
 | 새 탭 화면, 버튼 힌트 | `UI/NewTabPage`, `UI/Hints`. 창 안의 새 버튼에는 `hint(_:)`를, 따로 뜨는 창에서는 `help(_:)`를 단다 |
 | 번역 | `Browser/Translator`(패널의 웹뷰와 주소), 고른 글은 `Page/UserMenuWebView`, 화면은 `UI/TranslatorPanel` |
 | 소리로 읽기 | `Browser/ReadAloud`(순서와 상태), `Browser/Speech`(목소리), `Page/ArticleScript`(본문 뽑기와 칠하기), 화면은 `UI/ReadAloudBar` |
+| 본문 크게 보기 | `Browser/Reader`(크기와 색), `Page/ReaderScript`(본문을 옮겨 페이지 위에 덮기), 화면은 `UI/ReaderBar`. 본문은 소리로 읽기와 같은 `ArticleScript.pickRoot`로 고른다 |
+| 사이트별 확대 | `Browser/SiteZoom` |
 | VoiceOver | 저절로 나타나는 것은 `UI/Announcer`로 알린다. 그림뿐인 버튼에는 `accessibilityLabel`을 단다. 여러 뷰를 하나로 묶으면 `accessibilityAction`은 묶은 뒤에 단다 |
 | 보안 업데이트 알림 | `Browser/SecurityUpdates`(피드 받기와 버전 견주기), 화면은 `UI/RequestBars`의 `SecurityBar` |
 | 다른 AI 앱 연결 | `Integrations` |

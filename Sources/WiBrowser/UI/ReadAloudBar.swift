@@ -19,16 +19,7 @@ struct ReadAloudBar: View {
             }
             .modifier(FloatingBar())
         } else if let problem = reader.problem {
-            HStack(spacing: 12) {
-                Text(problem)
-                button("xmark", "닫기") { reader.dismissProblem() }
-            }
-            .modifier(FloatingBar())
-            .task(id: problem) {
-                Announcer.say(problem)
-                try? await Task.sleep(for: .seconds(4))
-                if !Task.isCancelled { reader.dismissProblem() }
-            }
+            ProblemBar(text: problem, dismiss: reader.dismissProblem)
         }
     }
 
@@ -38,7 +29,26 @@ struct ReadAloudBar: View {
     }
 }
 
-private struct FloatingBar: ViewModifier {
+/// 하지 못한 이유를 잠깐 보인다.
+struct ProblemBar: View {
+    let text: String
+    let dismiss: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(text)
+            Button(action: dismiss) { Image(systemName: "xmark").frame(width: 20, height: 20) }
+                .buttonStyle(.borderless).accessibilityLabel("닫기").hint("닫기")
+        }
+        .modifier(FloatingBar())
+        .task(id: text) {
+            Announcer.say(text)
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { dismiss() }
+        }
+    }
+}
+
+struct FloatingBar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 18).frame(height: 44)
