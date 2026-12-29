@@ -43,9 +43,9 @@ struct NewTabPage: View {
         VStack(spacing: 22) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84).accessibilityHidden(true)
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField("Google 검색 또는 주소 입력", text: $text)
-                    .textFieldStyle(.plain).font(.title3).focused($focused)
+                    .textFieldStyle(.plain).font(.title3).focused($focused).accessibilityLabel("Google 검색 또는 주소")
                     .onSubmit { open(suggestions.choice?.url.absoluteString ?? text) }
                     .onKeyPress(.downArrow) { suggestions.move(1) ? .handled : .ignored }
                     .onKeyPress(.upArrow) { suggestions.move(-1) ? .handled : .ignored }
@@ -60,13 +60,14 @@ struct NewTabPage: View {
             }
         }
         .frame(maxWidth: 580)
+        .onChange(of: suggestions.chosen) { suggestions.announce() }
         .onChange(of: text) { suggestions.show(Suggestion.find(text, history: store.history, bookmarks: store.bookmarks)) }
     }
 
     @ViewBuilder private var bookmarks: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("북마크").font(.headline)
+                Text("북마크").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !store.bookmarks.items.isEmpty { Button("모두 보기") { browser.openBookmarks() }.buttonStyle(.link) }
             }
@@ -102,10 +103,10 @@ private struct BookmarkTile: View {
         Button(action: open) {
             HStack(spacing: 10) {
                 Text(host.prefix(1).uppercased()).font(.headline).foregroundStyle(.white)
-                    .frame(width: 30, height: 30).background(color, in: .rect(cornerRadius: 7))
+                    .frame(width: 30, height: 30).background(color, in: .rect(cornerRadius: 7)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title.isEmpty ? host : item.title).lineLimit(1)
-                    Text(host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(host).accessibilityHidden(item.title.isEmpty).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -132,7 +133,7 @@ struct NewTabNotice: View {
         ZStack {
             if let tab = store.justOpened {
                 HStack(spacing: 10) {
-                    Image(systemName: "plus.square.on.square").foregroundStyle(.tint)
+                    Image(systemName: "plus.square.on.square").foregroundStyle(.tint).accessibilityHidden(true)
                     if tab === store.selected {
                         Text("새 탭을 열었습니다")
                     } else {
@@ -153,6 +154,7 @@ struct NewTabNotice: View {
         .animation(.snappy, value: store.justOpened?.id)
         .task(id: store.justOpened?.id) {
             guard let tab = store.justOpened else { return }
+            Announcer.say(tab === store.selected ? "새 탭을 열었습니다" : "뒤에 새 탭을 열었습니다")
             try? await Task.sleep(for: .seconds(tab === store.selected ? 1.8 : 4))
             if !Task.isCancelled { store.dismissNotice() }
         }

@@ -34,6 +34,7 @@ struct ErrorPage: View {
         .frame(maxWidth: 520, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
+        .onAppear { Announcer.say("\(tab.blockedCertificate == nil ? "페이지를 열 수 없습니다" : "연결이 안전하지 않습니다"). \(message)") }
     }
 }
 
@@ -51,5 +52,6 @@ struct UnsafePage: View {
         .frame(maxWidth: 520, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
+        .onAppear { Announcer.say("위험한 사이트로 신고되었습니다") }
     }
 }

@@ -13,6 +13,10 @@ final class AddressSuggestions {
         chosen = nil
     }
     func hide() { show([]) }
+    /// 화살표로 고르는 동안 커서는 입력칸에 있어 VoiceOver가 고른 것을 읽지 않는다.
+    func announce() {
+        if let choice { Announcer.say("\(choice.isBookmark ? "북마크" : "방문 기록"), \(choice.title.isEmpty ? choice.url.host() ?? "" : choice.title)") }
+    }
 
     /// 끝에서 더 움직이면 직접 쓴 글로 돌아간다.
     func move(_ step: Int) -> Bool {

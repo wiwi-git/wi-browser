@@ -93,7 +93,7 @@ private struct Bar<Buttons: View>: View {
     @ViewBuilder let buttons: Buttons
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).foregroundStyle(color).padding(.top, 2)
+            Image(systemName: icon).foregroundStyle(color).padding(.top, 2).accessibilityHidden(true)
             // 좁은 창에서는 버튼을 글 아래로 내린다. 버튼의 글자가 잘리면 무엇을 누르는지 알 수 없다.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) {
@@ -111,6 +111,8 @@ private struct Bar<Buttons: View>: View {
         .background(.background)
         .overlay(alignment: .bottom) { Divider() }
         .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+        .accessibilityElement(children: .contain).accessibilityLabel(title)
+        .onChange(of: title, initial: true) { Announcer.say("\(title). \(detail)") }
     }
 
     private var text: some View {

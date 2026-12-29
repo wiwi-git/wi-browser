@@ -1,0 +1,143 @@
+import Foundation
+import NaturalLanguage
+import Observation
+import WebKit
+import WiProtocol
+
+/// 페이지의 본문을 한 문장씩 소리로 읽고, 읽는 문장을 페이지에 칠한다.
+@MainActor @Observable
+final class ReadAloud {
+    enum State { case idle, reading, paused }
+    struct Sentence: Equatable {
+        let text: String
+        let block: Int
+        /// 문단 안의 자리. JavaScript와 같은 UTF-16으로 센다.
+        let range: NSRange
+        let language: String
+    }
+    private struct Settings: Codable { var speed: Double }
+
+    private(set) var state = State.idle
+    private(set) var sentences: [Sentence] = []
+    private(set) var index = 0
+    /// 읽지 못한 이유.
+    private(set) var problem: String?
+    private(set) var speed: Double
+    static let speeds = [0.9, 1, 1.3, 1.6, 2]
+
+    @ObservationIgnored var speech: any Speech = SystemSpeech()
+    @ObservationIgnored private weak var webView: WKWebView?
+    @ObservationIgnored private var token = ""
+    /// 기다리는 사이에 멈추거나 다른 문장으로 옮겼는지 가린다.
+    @ObservationIgnored private var turn = 0
+    /// 지금 문장이 목소리에 넘어가 있다. 아니면 이어 읽을 때 문장 처음부터 읽는다.
+    @ObservationIgnored private var isSpeaking = false
+    @ObservationIgnored private let file: PrivateFile<Settings>
+
+    init(paths: AppPaths) {
+        file = PrivateFile(path: paths.readAloud, paths: paths)
+        speed = file.read()?.speed ?? 1
+    }
+
+    func start(_ tab: Tab) async {
+        stop()
+        problem = nil
+        guard !tab.isBlank, tab.loadError == nil, !tab.page.isUnsafe else { return problem = "읽을 페이지가 없습니다." }
+        let mine = turn, webView = tab.webView
+        let article = try? await ArticleScript.article(in: webView)
+        guard mine == turn else { return }
+        let found = article.map { Self.sentences($0.blocks, page: $0.language) } ?? []
+        guard let article, !found.isEmpty else { return problem = "이 페이지에서 읽을 본문을 찾지 못했습니다." }
+        self.webView = webView
+        token = article.token
+        sentences = found
+        read(found.firstIndex { $0.block >= article.start } ?? 0)
+    }
+
+    func toggle() {
+        switch state {
+        case .idle: break
+        case .reading:
+            state = .paused
+            speech.pause()
+        case .paused:
+            state = .reading
+            if isSpeaking { speech.resume() } else { read(index) }
+        }
+    }
+
+    /// 앞뒤로 몇 문장을 옮긴다.
+    func move(_ step: Int) {
+        guard state != .idle, sentences.indices.contains(index + step) else { return }
+        read(index + step)
+    }
+
+    func setSpeed(_ new: Double) {
+        speed = new
+        file.write(Settings(speed: new))
+        // 읽던 문장부터 새 빠르기로 읽는다.
+        if state == .reading { read(index) } else { isSpeaking = false }
+    }
+
+    func stop() {
+        turn += 1
+        guard state != .idle else { return }
+        state = .idle
+        speech.stop()
+        if let webView { ArticleScript.clear(in: webView) }
+        webView = nil
+        sentences = []
+        index = 0
+    }
+
+    /// 탭이 닫혔거나 다른 문서로 바뀌었다.
+    func stop(for closed: WKWebView) { if webView === closed { stop() } }
+    func dismissProblem() { problem = nil }
+
+    private func read(_ next: Int) {
+        turn += 1
+        speech.stop()
+        isSpeaking = false
+        index = next
+        state = .reading
+        let mine = turn, sentence = sentences[next]
+        Task {
+            guard let webView, await ArticleScript.mark(sentence.range, block: sentence.block, token: token, in: webView) else {
+                if mine == turn { stop() }
+                return
+            }
+            guard mine == turn, state == .reading else { return }
+            isSpeaking = true
+            speech.speak(sentence.text, language: sentence.language, speed: speed) { [weak self] in
+                guard let self, mine == turn else { return }
+                if sentences.indices.contains(index + 1) { read(index + 1) } else { stop() }
+            }
+        }
+    }
+
+    /// 문단을 문장으로 나누고 말을 알아낸다. 짧은 문단은 잘못 알아보기 쉬워 페이지의 말을 따른다.
+    /// 영어와 핀란드어처럼 같은 글자를 쓰는 말끼리는 더 길어야 가릴 수 있다.
+    static func sentences(_ blocks: [String], page: String) -> [Sentence] {
+        func language(_ text: String) -> String? {
+            let recognizer = NLLanguageRecognizer()
+            recognizer.processString(text)
+            return recognizer.languageHypotheses(withMaximum: 1).first { $0.value > 0.9 }?.key.rawValue
+        }
+        let whole = language(String(blocks.joined(separator: "\n").prefix(4000))) ?? (page.isEmpty ? "ko" : page)
+        func isLatin(_ text: String) -> Bool {
+            let letters = text.unicodeScalars.filter(\.properties.isAlphabetic)
+            return letters.count { $0.value < 0x250 } * 2 > letters.count
+        }
+        let isLatinPage = isLatin(String(blocks.joined().prefix(4000)))
+        let tokenizer = NLTokenizer(unit: .sentence)
+        return blocks.enumerated().flatMap { block, text -> [Sentence] in
+            let spoken = text.count < (isLatin(text) && isLatinPage ? 120 : 20) ? whole : language(text) ?? whole
+            tokenizer.string = text
+            return tokenizer.tokens(for: text.startIndex..<text.endIndex).compactMap { range in
+                let clean = text[range].split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                guard clean.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+                return Sentence(text: clean, block: block, range: NSRange(range, in: text), language: spoken)
+            }
+        }
+    }
+}

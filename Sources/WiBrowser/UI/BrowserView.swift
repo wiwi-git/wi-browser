@@ -23,7 +23,12 @@ struct BrowserView: View {
                             NewTabPage(browser: browser, tab: tab).id(tab.id)
                         }
                     }
-                    .overlay(alignment: .bottom) { NewTabNotice(store: browser.store) }
+                    .overlay(alignment: .bottom) {
+                        VStack(spacing: 0) {
+                            NewTabNotice(store: browser.store)
+                            ReadAloudBar(reader: browser.store.readAloud)
+                        }
+                    }
                     .overlay(alignment: .top) { RequestBars(browser: browser) }
                     .overlay(alignment: .top) { SuggestionList(suggestions: browser.suggestions, open: browser.go).padding(.horizontal, 40).padding(.top, 4) }
             }

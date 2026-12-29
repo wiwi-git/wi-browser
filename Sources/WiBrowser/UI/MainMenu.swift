@@ -48,6 +48,8 @@ enum MainMenu {
             own("축소", #selector(BrowserWindow.zoomOut), "-"),
             own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
             own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
+            own("본문 소리로 읽기/멈추기", #selector(BrowserWindow.readAloud), "r", shift: true),
+            own("읽기 끝내기", #selector(BrowserWindow.stopReading)),
             own("구글 번역", #selector(BrowserWindow.toggleTranslator), "l", shift: true),
             own("AI 활동", #selector(BrowserWindow.toggleActivity), "a", shift: true),
             own("AI 작업 기록…", #selector(BrowserWindow.openActivityHistory)),

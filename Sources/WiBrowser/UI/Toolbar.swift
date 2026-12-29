@@ -25,6 +25,7 @@ struct Toolbar: View {
                         .hint(Self.unencrypted).accessibilityHint(Self.unencrypted)
                 }
                 TextField("검색 또는 주소 입력", text: $text)
+                    .accessibilityLabel("주소와 검색")
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit { browser.go(browser.suggestions.choice?.url.absoluteString ?? text) }
@@ -53,6 +54,7 @@ struct Toolbar: View {
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 icon("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
+            icon("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)", isEnabled: tab?.isBlank == false) { browser.readAloud() }
             icon("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             icon("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
@@ -64,6 +66,7 @@ struct Toolbar: View {
         .onChange(of: tab?.shownURL) { if !focused { text = tab?.shownURL?.absoluteString ?? "" } }
         .onChange(of: browser.addressFocus) { focused = true }
         .onChange(of: focused) { if !focused { text = tab?.shownURL?.absoluteString ?? "" } }
+        .onChange(of: browser.suggestions.chosen) { browser.suggestions.announce() }
         .onChange(of: text) { suggest() }
         .onChange(of: focused) { suggest() }
     }
@@ -79,7 +82,7 @@ struct Toolbar: View {
 
     private func icon(_ name: String, _ label: String, isEnabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).frame(width: 20, height: 20) }
-            .buttonStyle(.borderless).accessibilityLabel(label)
+            .buttonStyle(.borderless).accessibilityLabel(label.withoutKeys)
             // 누를 수 없을 때도 힌트가 뜨도록 힌트를 바깥에 둔다.
             .disabled(!isEnabled).hint(label)
     }
@@ -92,6 +95,7 @@ struct FindBar: View {
     var body: some View {
         HStack {
             TextField("페이지에서 찾기", text: $browser.findText)
+                .accessibilityLabel("페이지에서 찾기")
                 .textFieldStyle(.roundedBorder).frame(width: 260)
                 .focused($focused)
                 .onSubmit { browser.findNext() }
@@ -106,5 +110,6 @@ struct FindBar: View {
         .padding(.horizontal, 12).padding(.bottom, 8)
         .onChange(of: browser.findFocus, initial: true) { focused = true }
         .onChange(of: browser.findText) { browser.findMissed = false }
+        .onChange(of: browser.findMissed) { if browser.findMissed { Announcer.say("찾는 글이 없습니다") } }
     }
 }

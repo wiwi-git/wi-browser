@@ -111,6 +111,14 @@ final class BrowserWindow: NSObject {
         if show, !fitsBoth { translator.hide() }
     }
 
+    /// 읽고 있으면 멈추거나 이어 읽고, 아니면 보고 있는 페이지를 읽는다.
+    @objc func readAloud() {
+        let reader = store.readAloud
+        if reader.state != .idle { return reader.toggle() }
+        if let tab = store.selected { Task { await reader.start(tab) } }
+    }
+    @objc func stopReading() { store.readAloud.stop() }
+
     @objc func toggleTranslator() {
         if translatorShown { return translator.hide() }
         widen()

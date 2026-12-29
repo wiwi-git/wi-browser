@@ -36,7 +36,7 @@ struct Sidebar: View {
 
     private func header(_ title: String, @ViewBuilder action: () -> some View) -> some View {
         HStack {
-            Text(title).font(.caption.bold()).foregroundStyle(.secondary)
+            Text(title).font(.caption.bold()).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             Spacer()
             action().labelStyle(.iconOnly).buttonStyle(.borderless)
         }.padding(.horizontal, 8).frame(height: 24)
@@ -48,6 +48,13 @@ private struct TabRow: View {
     let store: TabStore
     @State private var hovering = false
     @State private var flashes = false
+    /// 그림으로만 보이는 것을 말로 옮긴다.
+    private var status: String {
+        [
+            tab.owner.map { "\($0.label)의 탭" } ?? (tab.profile == .ai ? "AI 프로필" : nil), tab.isLoading ? "불러오는 중" : nil,
+            tab.loadError != nil ? "열지 못함" : nil, tab.isUnseen ? "아직 보지 않음" : nil,
+        ].compactMap { $0 }.joined(separator: ", ")
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -65,7 +72,7 @@ private struct TabRow: View {
                 Button("탭 닫기", systemImage: "xmark") { store.close(tab) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).hint("탭 닫기")
             } else if tab.isUnseen {
-                Circle().fill(.tint).frame(width: 7, height: 7).accessibilityLabel("아직 보지 않음")
+                Circle().fill(.tint).frame(width: 7, height: 7)
             }
         }
         .padding(.horizontal, 8).frame(height: 30)
@@ -82,7 +89,12 @@ private struct TabRow: View {
         .onTapGesture { store.select(tab) }
         .onHover { hovering = $0 }
         .hint(tab.label)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tab.label)
+        .accessibilityValue(status)
+        // 하나로 묶은 뒤에 달아야 남는다.
+        .accessibilityAction { store.select(tab) }
+        .accessibilityAction(named: "탭 닫기") { store.close(tab) }
         .accessibilityAddTraits(tab === store.selected ? [.isButton, .isSelected] : .isButton)
     }
 }

@@ -13,6 +13,7 @@ final class TabStore {
     let downloads: Downloads
     let history: History
     let bookmarks: Bookmarks
+    let readAloud: ReadAloud
     let extensions: Extensions
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
@@ -33,6 +34,7 @@ final class TabStore {
         downloads = Downloads(folder: paths.downloads)
         history = History(paths: paths)
         bookmarks = Bookmarks(paths: paths)
+        readAloud = ReadAloud(paths: paths)
         archive = PrivateFile(path: paths.tabs, paths: paths)
         extensions = Extensions(paths: paths)
         let personal = Profile.personal.configuration(paths), ai = Profile.ai.configuration(paths)
@@ -124,6 +126,7 @@ final class TabStore {
         tabs.remove(at: index)
         if justOpened === tab { justOpened = nil }
         extensions.didClose(tab)
+        readAloud.stop(for: tab.webView)
         tab.webView.stopLoading()
         tab.webView.navigationDelegate = nil
         tab.webView.uiDelegate = nil
