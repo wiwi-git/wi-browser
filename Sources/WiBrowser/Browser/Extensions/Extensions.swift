@@ -38,7 +38,7 @@ final class Extensions: NSObject {
     @ObservationIgnored var showPopup: (NSPopover) -> Void = { _ in }
     @ObservationIgnored weak var store: TabStore? { didSet { windows.values.forEach { $0.store = store } } }
 
-    let filters: FilterList
+    let filters: [FilterList]
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: PrivateFile<[Saved]>
@@ -49,7 +49,7 @@ final class Extensions: NSObject {
 
     init(paths: AppPaths) {
         self.paths = paths
-        filters = FilterList(paths: paths)
+        filters = FilterSource.all.map { FilterList($0, paths: paths) }
         file = PrivateFile(path: paths.extensions + ".json", paths: paths)
         super.init()
         for profile in [Profile.personal, .ai] {
@@ -95,12 +95,12 @@ final class Extensions: NSObject {
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", made = Bundle.main.executableURL.flatMap {
             try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970
         }
-        return "\(build) \(made ?? 0) \(filters.date?.timeIntervalSince1970 ?? 0)"
+        return "\(build) \(made ?? 0) \(filters.map { $0.date?.timeIntervalSince1970 ?? 0 })"
     }
 
     private func rebuildAdBlock() async {
         do {
-            let files = try await AdBlock.files(try? String(contentsOfFile: filters.path, encoding: .utf8))
+            let files = try await AdBlock.files(filters.compactMap { try? String(contentsOfFile: $0.path, encoding: .utf8) })
             let isLoaded = contexts[AdBlock.id] != nil
             unload(AdBlock.id)
             try AdBlock.write(files, to: folder(AdBlock.id))
@@ -113,8 +113,10 @@ final class Extensions: NSObject {
 
     /// 광고 차단이 켜져 있고 목록이 낡았으면 새로 받는다. `force`는 사용자가 버튼을 눌렀을 때다.
     func refreshFilters(force: Bool = false) async {
-        guard force || filters.isStale && items.contains(where: { $0.id == AdBlock.id && $0.isEnabled }) else { return }
-        if await filters.update() { await rebuildAdBlock() }
+        guard force || items.contains(where: { $0.id == AdBlock.id && $0.isEnabled }) else { return }
+        var isChanged = false
+        for list in filters where force || list.isStale { if await list.update() { isChanged = true } }
+        if isChanged { await rebuildAdBlock() }
     }
 
     private func save() { file.write(items.map { Saved(id: $0.id, isEnabled: $0.isEnabled) }) }

@@ -100,23 +100,26 @@ struct ExtensionsView: View {
         .padding(.vertical, 10)
     }
 
-    /// EasyList의 라이선스에 따라 출처를 밝힌다.
+    /// 목록의 라이선스에 따라 출처와, 바꿔 쓴다는 것을 밝힌다.
     private var filters: some View {
-        let list = extensions.filters
+        let isUpdating = extensions.filters.contains(where: \.isUpdating)
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(list.date.map { "EasyList · \($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "EasyList를 아직 받지 않아 기본 목록만 씁니다")
-                Button(list.isUpdating ? "받는 중…" : "지금 받기") { Task { await extensions.refreshFilters(force: true) } }
-                    .buttonStyle(.link).disabled(list.isUpdating)
+            ForEach(extensions.filters) { list in
+                Text("\(list.source.name) · \(list.date.map { "\($0.formatted(date: .abbreviated, time: .shortened))에 받음" } ?? "아직 받지 않음")")
+                Text(.init("출처: [\(list.source.author)](\(list.source.home)) · [\(list.source.license)](\(list.source.licensePage))"))
+                if let problem = list.problem { Text(problem).foregroundStyle(.red) }
             }
-            Text("출처: [The EasyList authors](https://easylist.to/) · [라이선스](https://easylist.to/pages/licence.html) (GPL v3 이상 또는 CC BY-SA 3.0)")
-                .environment(\.openURL, OpenURLAction { url in
-                    browser.showsExtensions = false
-                    browser.store.open(url, select: true)
-                    return .handled
-                })
-            if let problem = list.problem { Text(problem).foregroundStyle(.red) }
-        }.font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("앱에 맞는 규칙으로 바꿔 씁니다.")
+                Button(isUpdating ? "받는 중…" : "지금 받기") { Task { await extensions.refreshFilters(force: true) } }.buttonStyle(.link).disabled(isUpdating)
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .environment(\.openURL, OpenURLAction { url in
+            browser.showsExtensions = false
+            browser.store.open(url, select: true)
+            return .handled
+        })
     }
 
     private func confirm(_ item: Extensions.Candidate) -> some View {

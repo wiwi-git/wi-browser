@@ -62,7 +62,7 @@ extension BrowserTests {
         let ads = try await TestServer(["/kas/x.js": ("Content-Type: text/javascript", "window.adLoaded = 1"), "/ok.js": ("Content-Type: text/javascript", "window.okLoaded = 1")])
         // 규칙은 그대로 두고 주소만 시험 서버로 바꾼 확장으로, 막는 것과 막지 않는 것을 함께 본다.
         let folder = FileManager.default.temporaryDirectory.appending(path: "ads-" + UUID().uuidString)
-        try AdBlock.write(await AdBlock.files(nil), to: folder)
+        try AdBlock.write(await AdBlock.files([]), to: folder)
         let rules = folder.appending(path: "rules.json")
         let text = try String(contentsOf: rules, encoding: .utf8)
         #expect(text.contains("doubleclick.net") && text.contains("||t1.daumcdn.net/kas/"))
@@ -107,11 +107,10 @@ extension BrowserTests {
         }
     }
 
-    /// EasyList의 문법. 실제 목록은 저장소에 넣지 않으므로 직접 지은 줄로 본다.
+    /// 광고 목록의 문법. 실제 목록은 저장소에 넣지 않으므로 직접 지은 줄로 본다.
     private var sampleList: String {
         """
         [Adblock Plus 2.0]
-        ! Version: 202601010000
         ||localhost^$third-party
         ||ads.example^$popup
         ||own.example^$~third-party,script
@@ -126,17 +125,22 @@ extension BrowserTests {
         127.0.0.1,other.example##.kept
         127.0.0.1#@#.kept
         other.example#?#.x:has-text(광고)
+        ~127.0.0.1,~own.example##.common
+        ##.pair-a,.pair-b
+        /track/$domain=한글.example
         @@||hide.example^$generichide
         """
     }
 
     @Test func 목록의_문법을_규칙으로_바꾼다() throws {
-        let list = EasyList(sampleList)
-        #expect(list.version == "202601010000")
+        let list = FilterRules([sampleList])
         #expect(list.hosts.values.flatMap { $0 }.sorted() == ["own.example"])
-        #expect(list.selectors == [".generic-ad", #"a[href^="https://ads.example/"]"#])
-        #expect(list.siteSelectors["127.0.0.1"] == [".site-ad"] && list.siteSelectors["other.example"] == [".kept"])
-        #expect(list.unhidden == ["127.0.0.1", "hide.example"])
+        #expect(list.selectors == [".generic-ad", #"a[href^="https://ads.example/"]"#, ".common", ".pair-a,.pair-b"])
+        #expect(list.siteSelectors["127.0.0.1"] == [".site-ad", ".kept"] && list.siteSelectors["other.example"] == [".kept"])
+        #expect(list.unhidden == ["hide.example"])
+        #expect(list.siteExceptions == ["127.0.0.1": [".kept", ".common"], "own.example": [".common"]])
+        // 못 옮기는 사이트에만 걸린 규칙이 모든 사이트에 걸리면 안 된다.
+        #expect(!list.patterns.contains { $0.filter == "/track/" })
         let conditions = list.rules(from: 5).map { $0["condition"] as! [String: Any] }
         let banner = try #require(conditions.first { $0["urlFilter"] as? String == "/banner/*/ad-" })
         #expect(banner["resourceTypes"] as? [String] == ["image"] && banner["initiatorDomains"] as? [String] == ["a.example"])
@@ -156,29 +160,33 @@ extension BrowserTests {
         ])
         let base = ads.url("").absoluteString.replacing("127.0.0.1", with: "localhost")
         let server = try await TestServer(["/": (html, """
-            <title>글</title><div class=site-ad id=a>광고</div><div class=kept id=b>글</div>
+            <title>글</title><div class=site-ad id=a>광고</div><div class=kept id=b>글</div><div class=common id=c>글</div><div class=generic-ad id=d>광고</div><div class=pair-b id=e>광고</div>
             <script src='\(base)/ad.js'></script><script src='\(base)/kas/good.js'></script>
             """)])
         let mine = store.selected!, sample = sampleList
         func state() async throws -> String {
             mine.webView.load(URLRequest(url: server.url("/")))
             try await Task.sleep(for: .seconds(1.5))
-            return await value(mine, "[window.ad, window.good, getComputedStyle(a).display, getComputedStyle(b).display].join()")
+            return await value(mine, "[window.ad, window.good, ...[a, b, c, d, e].map(x => getComputedStyle(x).display)].join()")
         }
-        #expect(try await state() == "1,1,block,block")
-        extensions.filters.minimum = 5
-        extensions.filters.download = { Data(sample.utf8) }
+        #expect(try await state() == "1,1,block,block,block,block,block")
+        #expect(extensions.filters.map(\.source.id) == ["easylist", "youslist"])
+        extensions.filters[0].minimum = 5
+        extensions.filters[0].download = { _ in Data(sample.utf8) }
+        // 하나를 받지 못해도 다른 목록은 쓴다.
+        extensions.filters[1].download = { _ in throw URLError(.notConnectedToInternet) }
         await extensions.refreshFilters()
-        #expect(extensions.filters.problem == nil && !extensions.filters.isStale)
+        #expect(extensions.filters[0].problem == nil && !extensions.filters[0].isStale)
+        #expect(extensions.filters[1].problem?.contains("YousList") == true && extensions.filters[1].isStale)
         // WebKit은 새 규칙을 뒤에서 준비한다. 그 1초쯤 사이에 연 페이지에는 적용되지 않는다.
         try await Task.sleep(for: .seconds(2))
-        #expect(try await state() == ",1,none,block")
+        #expect(try await state() == ",1,none,block,block,none,none")
 
         // 이상한 것을 받으면 쓰던 목록을 그대로 쓴다.
-        extensions.filters.download = { Data("<html>점검 중</html>".utf8) }
+        extensions.filters[0].download = { _ in Data("<html>점검 중</html>".utf8) }
         await extensions.refreshFilters(force: true)
-        #expect(extensions.filters.problem?.contains("광고 목록이 아닙니다") == true)
-        #expect(try await state() == ",1,none,block")
+        #expect(extensions.filters[0].problem?.contains("광고 목록이 아닙니다") == true)
+        #expect(try await state() == ",1,none,block,block,none,none")
         withExtendedLifetime(ads) {}
     }
 

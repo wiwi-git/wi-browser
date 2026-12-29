@@ -2,7 +2,7 @@ import Foundation
 
 /// 앱에 들어 있는 첫 확장. 다른 확장과 똑같은 표준 확장이고, 파일은 앱이 만든다.
 ///
-/// 널리 알려진 광고 서버와 한국 사이트의 광고는 여기에 직접 적고, 나머지는 내려받은 EasyList로 채운다.
+/// 널리 알려진 광고 서버와 한국 사이트의 광고는 여기에 직접 적고, 나머지는 내려받은 목록으로 채운다.
 enum AdBlock {
     static let id = "adblock"
 
@@ -34,16 +34,22 @@ enum AdBlock {
         "iframe[src*=\"ads-partners.coupang.com\"]",
     ]
 
-    /// 확장의 파일들. `list`는 내려받은 EasyList의 글이고, 없으면 직접 적은 것만 쓴다.
+    /// 확장의 파일들. `lists`는 내려받은 목록의 글이고, 없으면 직접 적은 것만 쓴다.
     @concurrent
-    static func files(_ list: String?) async throws -> [String: Data] {
-        let easy = list.map(EasyList.init)
-        let rules = rules + (easy?.rules(from: rules.count + 1) ?? [])
+    static func files(_ lists: [String]) async throws -> [String: Data] {
+        let found = FilterRules(lists), selectors = selectors + found.selectors
+        let rules = rules + found.rules(from: rules.count + 1)
         // 하나가 잘못돼도 나머지는 살도록 따로 적는다.
-        let css = (selectors + (easy?.selectors ?? [])).map { "html:not([data-wi-ads]) \($0) { display: none !important; }\n" }.joined()
+        let css = selectors.map { selector in
+            // 쉼표로 묶은 것은 앞의 조건이 모두에 걸리게 감싼다.
+            "html:not([data-wi-ads]) \(selector.contains(",") ? ":is(\(selector))" : selector) { display: none !important; }\n"
+        }.joined()
+        let sites: [String: Any] = [
+            "all": selectors, "hide": found.siteSelectors, "show": found.siteExceptions.mapValues { $0.sorted() }, "none": found.unhidden.sorted(),
+        ]
         return [
-            "manifest.json": try json(manifest(unhidden: easy?.unhidden.sorted() ?? [])), "rules.json": try json(rules),
-            "hide.css": Data(css.utf8), "sites.json": try json(easy?.siteSelectors ?? [:]),
+            "manifest.json": try json(manifest(except: found.unhidden.union(found.siteExceptions.keys).sorted())), "rules.json": try json(rules),
+            "hide.css": Data(css.utf8), "sites.json": try json(sites),
             "content.js": Data(content.utf8), "background.js": Data(background.utf8),
             "popup.html": Data(popup.utf8), "popup.js": Data(popupScript.utf8),
         ]
@@ -58,10 +64,10 @@ enum AdBlock {
         try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 
-    private static func manifest(unhidden: [String]) -> [String: Any] {
-        // 모두 숨기면 망가지는 사이트에서는 요청만 막는다.
+    private static func manifest(except sites: [String]) -> [String: Any] {
+        // 예외가 있는 사이트에서는 background.js가 예외를 뺀 것만 숨긴다.
         var hide: [String: Any] = ["matches": ["<all_urls>"], "css": ["hide.css"], "run_at": "document_start", "all_frames": true]
-        if !unhidden.isEmpty { hide["exclude_matches"] = unhidden.map { "*://*.\($0)/*" } }
+        if !sites.isEmpty { hide["exclude_matches"] = sites.map { "*://*.\($0)/*" } }
         return [
             "manifest_version": 3, "name": "광고 차단", "version": "1.0",
             "description": "알려진 광고와 추적 서버를 막고, 빈 광고 칸을 숨깁니다.",
@@ -107,10 +113,13 @@ enum AdBlock {
         chrome.runtime.onMessage.addListener((message, sender) => {
           if (!message.hide || !sender.tab) return;
           sites.then(all => {
-            const parts = message.hide.split('.');
-            const found = parts.flatMap((_, i) => all[parts.slice(i).join('.')] || []);
+            const parts = message.hide.split('.'), hosts = parts.map((_, i) => parts.slice(i).join('.'));
+            const pick = map => hosts.flatMap(h => Object.hasOwn(map, h) ? map[h] : []);
+            const shown = new Set(pick(all.show));
+            const common = shown.size && !hosts.some(h => all.none.includes(h)) ? all.all : [];
+            const found = [...common, ...pick(all.hide)].filter(s => !shown.has(s));
             if (!found.length) return;
-            const css = found.map(s => `html:not([data-wi-ads]) ${s} { display: none !important; }`).join('\\n');
+            const css = found.map(s => `html:not([data-wi-ads]) ${s.includes(',') ? `:is(${s})` : s} { display: none !important; }`).join('\\n');
             chrome.scripting.insertCSS({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, css, origin: 'USER' });
           });
         });

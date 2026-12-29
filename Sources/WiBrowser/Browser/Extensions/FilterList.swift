@@ -2,29 +2,53 @@ import Foundation
 import Observation
 import WiProtocol
 
-/// 내려받은 EasyList. 받은 글을 그대로 보관하고, 낡으면 새로 받는다.
-@MainActor @Observable
-final class FilterList {
-    nonisolated static let source = URL(string: "https://easylist.to/easylist/easylist.txt")!
+/// 내려받을 광고 목록과, 라이선스에 따라 밝힐 출처.
+struct FilterSource: Sendable, Identifiable {
+    let id: String
+    let name: String
+    let url: URL
+    let author: String
+    let home: String
+    let license: String
+    let licensePage: String
     /// 목록이 스스로 밝힌 유효 기간.
-    private static let lifetime: TimeInterval = 4 * 24 * 3600
+    let days: Double
+    /// 규칙이 이보다 적으면 목록이 아니라 안내 페이지 같은 것을 받은 것으로 본다.
+    let minimum: Int
 
+    static let all = [
+        FilterSource(
+            id: "easylist", name: "EasyList", url: URL(string: "https://easylist.to/easylist/easylist.txt")!,
+            author: "The EasyList authors", home: "https://easylist.to/",
+            license: "GPL v3 이상 또는 CC BY-SA 3.0", licensePage: "https://easylist.to/pages/licence.html", days: 4, minimum: 10_000),
+        FilterSource(
+            id: "youslist", name: "YousList (한국 사이트)", url: URL(string: "https://raw.githubusercontent.com/yous/YousList/master/youslist.txt")!,
+            author: "yous", home: "https://github.com/yous/YousList",
+            license: "CC BY 4.0", licensePage: "https://creativecommons.org/licenses/by/4.0/", days: 1, minimum: 1_000),
+    ]
+}
+
+/// 내려받은 목록 하나. 받은 글을 그대로 보관하고, 낡으면 새로 받는다.
+@MainActor @Observable
+final class FilterList: Identifiable {
+    let source: FilterSource
     private(set) var date: Date?
     private(set) var isUpdating = false
     private(set) var problem: String?
     @ObservationIgnored let path: String
-    @ObservationIgnored var download: @Sendable () async throws -> Data = FilterList.fetch
-    /// 이보다 적으면 목록이 아니라 안내 페이지 같은 것을 받은 것으로 본다.
-    @ObservationIgnored var minimum = 10_000
+    @ObservationIgnored var download: @Sendable (URL) async throws -> Data = FilterList.fetch
+    @ObservationIgnored var minimum: Int
     @ObservationIgnored private let paths: AppPaths
 
-    init(paths: AppPaths) {
+    init(_ source: FilterSource, paths: AppPaths) {
+        self.source = source
         self.paths = paths
-        path = paths.extensions + "-easylist.txt"
+        minimum = source.minimum
+        path = paths.extensions + "-\(source.id).txt"
         date = Self.modified(path)
     }
 
-    var isStale: Bool { date.map { Date.now.timeIntervalSince($0) > Self.lifetime } ?? true }
+    var isStale: Bool { date.map { Date.now.timeIntervalSince($0) > source.days * 24 * 3600 } ?? true }
 
     /// 새 목록을 받아 보관한다. 받지 못하면 쓰던 것을 그대로 둔다.
     func update() async -> Bool {
@@ -32,7 +56,7 @@ final class FilterList {
         isUpdating = true
         defer { isUpdating = false }
         do {
-            let data = try await download()
+            let data = try await download(source.url)
             guard try await Self.count(data) >= minimum else { throw ExtensionPackage.Problem("받은 파일이 광고 목록이 아닙니다.") }
             try paths.prepare()
             try data.write(to: URL(filePath: path), options: .atomic)
@@ -40,7 +64,7 @@ final class FilterList {
             problem = nil
             return true
         } catch {
-            problem = "목록을 받지 못했습니다. \(error.localizedDescription)"
+            problem = "\(source.name) 목록을 받지 못했습니다. \(error.localizedDescription)"
             return false
         }
     }
@@ -48,7 +72,7 @@ final class FilterList {
     @concurrent
     private static func count(_ data: Data) async throws -> Int {
         guard let text = String(data: data, encoding: .utf8), text.hasPrefix("[Adblock") else { return 0 }
-        return EasyList(text).count
+        return FilterRules([text]).count
     }
 
     private static func modified(_ path: String) -> Date? {
@@ -57,7 +81,7 @@ final class FilterList {
 
     /// 쿠키나 앱의 정보를 보내지 않는다.
     @concurrent
-    private static func fetch() async throws -> Data {
+    private static func fetch(_ source: URL) async throws -> Data {
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: source, timeoutInterval: 60)
