@@ -37,10 +37,15 @@ extension TabEvents: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        store?.downloads.start(download)
+        start(download, in: webView)
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        store?.downloads.start(download)
+        start(download, in: webView)
+    }
+
+    private func start(_ download: WKDownload, in webView: WKWebView) {
+        let rules = tab(webView)?.rules
+        store?.downloads.start(download) { rules?.didStart($0) }
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

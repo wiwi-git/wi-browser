@@ -118,5 +118,8 @@ public enum ToolCatalog {
         ToolSpec(
             "find", title: "찾기", "페이지에서 정규식에 맞는 줄만 요소 번호와 함께 돌려준다. 대소문자는 가리지 않는다. 긴 페이지를 다 읽지 않아도 된다.",
             [.init("pattern", .string, "정규식. 예: 총액|합계", required: true), .tab]),
+        ToolSpec(
+            "downloads", title: "받은 파일", "이 연결이 받은 파일이 다 내려올 때까지 기다리고, 저장된 경로를 돌려준다.",
+            [.init("timeout", .number, "최대 초. 기본 30, 최대 50")]),
     ]
 }

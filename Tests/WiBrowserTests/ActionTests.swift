@@ -148,4 +148,30 @@ extension BrowserTests {
         let slow = await call(router, session, "find", ["pattern": "^(a+)+$"])
         #expect(slow.isError && Date.now.timeIntervalSince(start) < 10, "\(slow.text)")
     }
+
+    @Test func 다운로드가_끝나면_경로를_받는다() async throws {
+        let session = trusted(7)
+        let attachment = "Content-Disposition: attachment; filename=\"report.csv\"\r\nContent-Type: text/csv"
+        let (router, page, server) = try await open("<a href=/file>받기</a>", session, extra: ["/file": (attachment, "a,b,c")])
+        #expect(await call(router, session, "downloads").text.contains("받은 파일이 없습니다"))
+        _ = await call(router, session, "click", ["ref": try ref(page, "받기")])
+        await eventually("승인을 묻는다") { !agents.approvals.pending.isEmpty }
+        let early = await call(router, session, "downloads", ["timeout": 0])
+        #expect(early.text.contains("기다리는 파일 1개"), "\(early.text)")
+        async let waited = call(router, session, "downloads", ["timeout": 20])
+        try await Task.sleep(for: .milliseconds(300))
+        agents.approvals.answer(try #require(agents.approvals.pending.first).id, .allow)
+        let done = await waited
+        #expect(done.text.contains("완료 · \(paths.downloads)/report.csv · "), "\(done.text)")
+        #expect(try String(contentsOfFile: paths.downloads + "/report.csv", encoding: .utf8) == "a,b,c")
+        // 다른 AI가 받은 파일은 보이지 않는다.
+        #expect(await call(router, trusted(8), "downloads").text.contains("받은 파일이 없습니다"))
+        // 거절한 것은 기다리지 않는다.
+        _ = await call(router, session, "click", ["ref": try ref(page, "받기")])
+        await eventually("다시 묻는다") { !agents.approvals.pending.isEmpty }
+        agents.approvals.answer(try #require(agents.approvals.pending.first).id, .deny)
+        await eventually("더 기다리지 않는다") { session.expectedDownloads == 0 }
+        #expect(session.downloads.count == 1)
+        withExtendedLifetime(server) {}
+    }
 }

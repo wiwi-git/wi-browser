@@ -42,12 +42,15 @@ final class AITabRules: TabRules {
     func allowsDownload(_ url: URL?) async -> Bool {
         guard let agents, !session.isPaused else { return false }
         let name = PolicyGate.oneLine(url?.lastPathComponent ?? "", 80), host = url?.host() ?? ""
+        session.expectDownload()
         notices.append("다운로드는 사용자의 승인을 기다리는 중입니다: \(name)")
         let answer = await agents.approvals.ask(
             "\(session.label)이(가) \(host)에서 파일을 받으려고 합니다", detail: name, session: session)
-        notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
+        notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다. downloads로 기다리세요: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
+        if answer != .allow { session.settleDownload(nil) }
         return answer == .allow
     }
+    func didStart(_ download: DownloadItem) { session.settleDownload(download) }
 
     func credential(for challenge: URLAuthenticationChallenge, in tab: Tab) async -> URLCredential? {
         notices.append("서버 로그인창을 막았습니다. 사용자가 직접 로그인해야 합니다: \(challenge.protectionSpace.host)")

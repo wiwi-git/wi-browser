@@ -22,11 +22,16 @@ final class DownloadItem: Identifiable {
 final class Downloads: NSObject {
     private(set) var items: [DownloadItem] = []
     @ObservationIgnored private var active: [ObjectIdentifier: DownloadItem] = [:]
+    @ObservationIgnored private var waiting: [ObjectIdentifier: (DownloadItem) -> Void] = [:]
     private let folder: URL
 
     init(folder: String) { self.folder = URL(filePath: folder, directoryHint: .isDirectory) }
 
-    func start(_ download: WKDownload) { download.delegate = self }
+    /// 저장할 파일이 정해지거나 그 전에 실패하면 `onItem`을 한 번 부른다.
+    func start(_ download: WKDownload, onItem: @escaping (DownloadItem) -> Void) {
+        waiting[ObjectIdentifier(download)] = onItem
+        download.delegate = self
+    }
     func clearFinished() { items.removeAll { $0.state != .running } }
 
     /// 서버가 준 이름에서 경로를 떼고, 있는 파일을 덮어쓰지 않는 이름을 고른다.
@@ -58,6 +63,7 @@ extension Downloads: WKDownloadDelegate {
         }
         items.insert(item, at: 0)
         active[ObjectIdentifier(download)] = item
+        waiting.removeValue(forKey: ObjectIdentifier(download))?(item)
         return file
     }
 
@@ -83,5 +89,6 @@ extension Downloads: WKDownloadDelegate {
             return item
         }()
         item.state = .failed(error.localizedDescription)
+        waiting.removeValue(forKey: ObjectIdentifier(download))?(item)
     }
 }

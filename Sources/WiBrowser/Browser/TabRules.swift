@@ -25,6 +25,8 @@ protocol TabRules: AnyObject {
     /// 웹이 아닌 주소. `clicked`는 링크를 눌러서 온 경우다.
     func openExternally(_ url: URL, clicked: Bool)
     func allowsDownload(_ url: URL?) async -> Bool
+    /// 허용한 다운로드의 파일이 정해졌다. 받지 못하고 끝난 것도 알린다.
+    func didStart(_ download: DownloadItem)
     func credential(for challenge: URLAuthenticationChallenge, in tab: Tab) async -> URLCredential?
     /// 확인을 누르면 입력한 글(입력칸이 없으면 빈 글), 취소하면 nil.
     func answer(_ dialog: PageDialog, in tab: Tab) async -> String?

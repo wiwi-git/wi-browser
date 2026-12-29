@@ -22,6 +22,7 @@ final class UserTabRules: TabRules {
     }
 
     func allowsDownload(_ url: URL?) async -> Bool { true }
+    func didStart(_ download: DownloadItem) {}
 
     func credential(for challenge: URLAuthenticationChallenge, in tab: Tab) async -> URLCredential? {
         guard let window = show(tab) else { return nil }

@@ -36,6 +36,7 @@ enum ToolRegistry {
         DragTool.self,
         FillFormTool.self,
         FindTool.self,
+        DownloadsTool.self,
     ]
     static func tool(_ name: String) -> (any Tool.Type)? { all.first { $0.name == name } }
 }
