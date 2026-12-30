@@ -24,7 +24,8 @@ enum MainMenu {
         ])
         add(menu, "파일", [
             own("새 탭", #selector(BrowserWindow.newTab), "t"),
-            own("새 AI 프로필 탭", #selector(BrowserWindow.newAITab), "t", shift: true),
+            own("새 AI 프로필 탭", #selector(BrowserWindow.newAITab), "n", shift: true),
+            own("닫은 탭 다시 열기", #selector(BrowserWindow.reopenTab), "t", shift: true),
             own("주소 입력", #selector(BrowserWindow.focusAddress), "l"),
             own("탭 닫기", #selector(BrowserWindow.closeTab), "w"),
         ])
@@ -66,6 +67,8 @@ enum MainMenu {
         ])
         add(menu, "윈도우", [
             Item(title: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"),
+            own("열린 탭 찾기…", #selector(BrowserWindow.findTab), "f", shift: true),
+            own("탭 고정/풀기", #selector(BrowserWindow.togglePin), "p", shift: true),
             own("다음 탭", #selector(BrowserWindow.nextTab), "]", shift: true),
             own("이전 탭", #selector(BrowserWindow.previousTab), "[", shift: true),
         ])

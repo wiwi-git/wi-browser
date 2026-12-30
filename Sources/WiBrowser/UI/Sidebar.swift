@@ -16,9 +16,16 @@ struct Sidebar: View {
             ScrollViewReader { list in ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     header("내 탭") {
+                        Button("열린 탭 찾기", systemImage: "magnifyingglass") { browser.findTab() }.hint("열린 탭 찾기 (⇧⌘F)")
                         Button("새 탭", systemImage: "plus") { browser.newTab() }.hint("새 탭 (⌘T)")
                     }
-                    ForEach(store.tabs.filter { $0.owner == nil }) { TabRow(tab: $0, browser: browser).id("탭 \($0.id)") }
+                    rows(store.pinned)
+                    if !store.pinned.isEmpty { Divider().padding(.horizontal, 8).padding(.vertical, 3) }
+                    ForEach(store.groups.filter { !store.tabs(in: $0).isEmpty }) { group in
+                        GroupHeader(group: group, browser: browser)
+                        rows(store.tabs(in: group).filter { !group.isCollapsed || $0 === store.selected }).padding(.leading, 14)
+                    }
+                    rows(store.loose)
                     ForEach(aiGroups, id: \.id) { group in
                         header(group.session.label) {
                             Button("모두 닫기", systemImage: "xmark") {
@@ -26,7 +33,7 @@ struct Sidebar: View {
                                 for tab in group.tabs { if tab.isGiven { browser.takeBack(tab) } else { store.close(tab) } }
                             }.hint("이 AI의 탭 모두 닫기")
                         }.padding(.top, 10)
-                        ForEach(group.tabs) { TabRow(tab: $0, browser: browser).id("탭 \($0.id)") }
+                        rows(group.tabs)
                     }
                 }.padding(8)
             }
@@ -39,12 +46,45 @@ struct Sidebar: View {
         .background(.regularMaterial)
     }
 
+    private func rows(_ tabs: [Tab]) -> some View {
+        ForEach(tabs) { TabRow(tab: $0, browser: browser).id("탭 \($0.id)") }
+    }
+
     private func header(_ title: String, @ViewBuilder action: () -> some View) -> some View {
         HStack {
             Text(title).font(.caption.bold()).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             Spacer()
             action().labelStyle(.iconOnly).buttonStyle(.borderless)
         }.padding(.horizontal, 8).frame(height: 24)
+    }
+}
+
+/// 탭 묶음의 이름. 누르면 접고 편다.
+private struct GroupHeader: View {
+    let group: TabGroup
+    let browser: BrowserWindow
+    private var store: TabStore { browser.store }
+
+    var body: some View {
+        Button { store.collapse(group, !group.isCollapsed) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: group.isCollapsed ? "folder.fill" : "folder").foregroundStyle(.tint).frame(width: 16)
+                Text(group.name).fontWeight(.medium).lineLimit(1)
+                Spacer(minLength: 0)
+                if group.isCollapsed { Text("\(store.tabs(in: group).count)").font(.caption).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).rotationEffect(.degrees(group.isCollapsed ? 0 : 90))
+            }
+            .padding(.horizontal, 8).frame(height: 30).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hint(group.isCollapsed ? "\(group.name) 펴기" : "\(group.name) 접기")
+        .accessibilityLabel("탭 묶음 \(group.name)")
+        .accessibilityValue("탭 \(store.tabs(in: group).count)개, \(group.isCollapsed ? "접힘" : "펼침")")
+        .contextMenu {
+            Button("이름 바꾸기…") { Task { await browser.rename(group) } }
+            Button("묶음 풀기") { store.ungroup(group) }
+            Button("묶음의 탭 모두 닫기") { store.tabs(in: group).forEach(store.close) }
+        }
     }
 }
 
@@ -61,6 +101,7 @@ private struct TabRow: View {
             tab.owner.map { tab.isGiven ? "\($0.label)에게 넘긴 탭" : "\($0.label)의 탭" } ?? (tab.profile == .ai ? "AI 프로필" : nil), tab.isLoading ? "불러오는 중" : nil,
             tab.loadError != nil ? "열지 못함" : nil, tab.isUnseen ? "아직 보지 않음" : nil,
             tab.isPlayingSound ? "소리 나는 중" : nil, tab === store.beside ? "옆에 보임" : nil,
+            tab.isPinned ? "고정됨" : nil,
         ].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -78,7 +119,9 @@ private struct TabRow: View {
             Spacer(minLength: 0)
             // 소리를 듣지 못하면 어느 탭에서 소리가 나는지 알 수 없다.
             if tab.isPlayingSound { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint) }
-            if hovering {
+            if tab.isPinned {
+                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
+            } else if hovering {
                 Button("탭 닫기", systemImage: "xmark") { store.close(tab) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).hint("탭 닫기")
             } else if tab.isUnseen {
@@ -107,6 +150,16 @@ private struct TabRow: View {
                 Button("화면 나누기 끝내기") { store.unsplit() }
             } else if tab !== store.selected {
                 Button("옆에 나란히 보기") { store.split(with: tab, onLeft: tab.owner == nil && store.selected?.owner != nil) }
+            }
+            if tab.rules.belongsToUser {
+                Divider()
+                Button(tab.isPinned ? "고정 풀기" : "탭 고정") { store.pin(tab, !tab.isPinned) }
+                Menu("묶음에 넣기") {
+                    ForEach(store.groups.filter { $0 !== tab.group }) { group in Button(group.name) { store.move(tab, to: group) } }
+                    Button("새 묶음…") { Task { await browser.newGroup(with: tab) } }
+                }
+                if tab.group != nil { Button("묶음에서 빼기") { store.move(tab, to: nil) } }
+                Divider()
             }
             Button("탭 닫기") { store.close(tab) }
         }

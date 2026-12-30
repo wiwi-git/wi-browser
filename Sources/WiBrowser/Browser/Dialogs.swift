@@ -38,6 +38,21 @@ enum Dialogs {
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
+    /// 짧은 이름을 묻는다. 취소하거나 비우면 nil.
+    static func name(_ title: String, _ current: String, button: String, in window: NSWindow) async -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "취소")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = current
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return nil }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : String(name.prefix(60))
+    }
+
     /// 서버가 요구한 이름과 비밀번호를 묻는다. 앱을 끌 때까지만 기억한다.
     static func credential(for challenge: URLAuthenticationChallenge, in window: NSWindow) async -> URLCredential? {
         let space = challenge.protectionSpace

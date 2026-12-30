@@ -91,9 +91,9 @@ closed shadow DOM은 월드 설정으로 읽는다([ADR 0003](adr/0003-closed-sh
 | 프로필 | 쓰는 탭 | 읽기 스크립트 |
 |---|---|---|
 | 개인 | 사용자가 여는 탭 | 넣지 않음. AI 도구가 읽을 방법이 없다 |
-| AI | AI가 여는 탭, 사용자가 ⇧⌘T로 여는 탭 | 넣음 |
+| AI | AI가 여는 탭, 사용자가 ⇧⌘N로 여는 탭 | 넣음 |
 
-AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘T로 연 탭에서 직접 로그인한다. 쿠키는 공유되지만 그 탭 자체는 AI에게 보이지 않는다.
+AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘N로 연 탭에서 직접 로그인한다. 쿠키는 공유되지만 그 탭 자체는 AI에게 보이지 않는다.
 
 사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐과 확인받은 권한은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에, 끈 목록은 `extensions-lists-off.json`에 둔다. 보안 업데이트를 마지막으로 확인한 결과는 `security-updates.json`에, 소리로 읽는 빠르기는 `read-aloud.json`에, 크게 보기의 크기와 색은 `reader.json`에, 화면 설명을 허락했는지는 `screen-describer.json`에, 자막의 말과 크기는 `captions.json`에, 사이트별 확대는 `site-zoom.json`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
 

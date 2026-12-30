@@ -41,7 +41,7 @@ extension TabEvents: WKNavigationDelegate {
             return .cancel
         }
         if tab.rules.opensLinksInNewTab, clicked, action.modifierFlags.contains(.command) || action.buttonNumber == 2 {
-            store?.open(url, profile: tab.profile, select: action.modifierFlags.contains(.shift))
+            store?.open(url, profile: tab.profile, select: action.modifierFlags.contains(.shift)).group = tab.group
             return .cancel
         }
         return .allow

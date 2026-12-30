@@ -139,6 +139,8 @@ extension Tab {
     /// AI가 쓰는 탭이면 그 규칙. 사용자의 탭은 nil이고 AI가 볼 수 없다.
     var ai: AITabRules? { rules as? AITabRules }
     var owner: Session? { ai?.session }
+    /// AI의 탭은 연결한 차례로 묶는다.
+    var sidebarOrder: Int { owner?.id ?? 0 }
     /// 사용자가 AI에게 넘겨준 탭.
     var isGiven: Bool { ai?.givenSite != nil }
 }

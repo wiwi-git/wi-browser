@@ -14,6 +14,7 @@ final class BrowserWindow: NSObject {
     var showsConnections = false
     var showsActivityHistory = false
     var showsExtensions = false
+    var showsTabFinder = false
     /// 열려 있는 방문 기록이나 북마크 창.
     var library: LibraryView.Section?
     let suggestions = AddressSuggestions()
@@ -29,6 +30,9 @@ final class BrowserWindow: NSObject {
     private var fitsBoth = true
     @ObservationIgnored private var monitor: Any?
     /// 테스트에서는 바꿔 끼운다.
+    @ObservationIgnored lazy var askName: (_ title: String, _ current: String) async -> String? = { [window] in
+        await Dialogs.name($0, $1, button: "확인", in: window)
+    }
     @ObservationIgnored lazy var confirm: (_ title: String, _ info: String, _ button: String) async -> Bool = { [window] in
         await Dialogs.confirm($0, $1, button: $2, in: window)
     }
@@ -134,7 +138,27 @@ final class BrowserWindow: NSObject {
     /// 커서는 새 탭 화면의 검색칸이 가져간다.
     @objc func newTab() { store.open(nil, select: true) }
     @objc func newAITab() { store.open(nil, profile: .ai, select: true) }
-    @objc func closeTab() { if let tab = store.selected { store.close(tab) } }
+    @objc func closeTab() {
+        guard let tab = store.selected else { return }
+        // 고정한 탭은 실수로 닫지 않게 한다.
+        if tab.isPinned, tab.rules.belongsToUser { return notice = Notice("고정한 탭입니다. 닫으려면 사이드바의 탭을 오른쪽 클릭하세요.") }
+        store.close(tab)
+    }
+    @objc func reopenTab() {
+        if store.canReopen { store.reopenClosed() } else { notice = Notice("다시 열 탭이 없습니다.") }
+    }
+    @objc func findTab() { showsTabFinder = true }
+    @objc func togglePin() {
+        guard let tab = store.selected, tab.rules.belongsToUser else { return notice = Notice("내 탭만 고정할 수 있습니다.") }
+        store.pin(tab, !tab.isPinned)
+        Announcer.say(tab.isPinned ? "탭을 고정했습니다" : "고정을 풀었습니다")
+    }
+    func newGroup(with tab: Tab) async {
+        if let name = await askName("새 탭 묶음의 이름", "") { store.group(tab, named: name) }
+    }
+    func rename(_ group: TabGroup) async {
+        if let name = await askName("탭 묶음의 이름", group.name) { store.rename(group, name) }
+    }
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() { showsSidebar.toggle() }
     @objc func openConnections() { showsConnections = true }
@@ -333,7 +357,7 @@ final class BrowserWindow: NSObject {
     @objc func nextTab() { step(1) }
     @objc func previousTab() { step(-1) }
     private func step(_ offset: Int) {
-        let tabs = store.tabs
+        let tabs = store.ordered
         guard let index = tabs.firstIndex(where: { $0 === store.selected }) else { return }
         store.select(tabs[(index + offset + tabs.count) % tabs.count])
     }

@@ -19,6 +19,7 @@ final class TabStore {
         guard let beside else { return [selected] }
         return besideIsLeft ? [beside, selected] : [selected, beside]
     }
+    private(set) var groups: [TabGroup] = []
     /// 방금 열렸다고 알릴 탭.
     private(set) var justOpened: Tab?
     let downloads: Downloads
@@ -36,6 +37,8 @@ final class TabStore {
     /// 사용자가 오른쪽 클릭 메뉴에서 번역을 골랐다.
     @ObservationIgnored var translate: (String) -> Void = { _ in }
     @ObservationIgnored private var nextID = 1
+    /// 닫은 내 탭과 있던 자리. 앱을 끄면 잊는다.
+    private var closed: [(tab: SavedTab, index: Int)] = []
     @ObservationIgnored private var isRestored = false
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration]
     /// 사용자가 AI에게 넘긴 탭. 개인 로그인은 그대로 쓰고, 읽기 스크립트를 넣는다.
@@ -105,6 +108,7 @@ final class TabStore {
     func openPopup(from opener: Tab, _ configuration: WKWebViewConfiguration) -> Tab {
         let popup = attach(configuration, opener.profile, opener.rules.rulesForPopup())
         popup.usesExtensionConfiguration = opener.usesExtensionConfiguration
+        popup.group = opener.group
         opener.rules.didOpen(popup: popup, from: opener)
         announce(popup)
         return popup
@@ -120,6 +124,7 @@ final class TabStore {
     func clearHistory() {
         history.removeAll()
         siteZoom.removeAll()
+        closed.removeAll()
     }
 
     func dismissNotice() { justOpened = nil }
@@ -193,8 +198,13 @@ final class TabStore {
 
     /// 탭을 닫는다. 마지막 탭이면 빈 탭을 하나 연다.
     func close(_ tab: Tab) {
-        guard tabs.contains(where: { $0 === tab }) else { return }
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        if tab.profile == .personal, !tab.isBlank, !tab.usesExtensionConfiguration, tab.rules.belongsToUser {
+            closed.append((tab.saved, index))
+            if closed.count > 25 { closed.removeFirst() }
+        }
         detach(tab)
+        dropEmptyGroups()
         if beside === tab { unsplit() }
         if selected === tab {
             // 나눠 보던 한쪽을 닫으면 남은 쪽을 크게 본다.
@@ -216,6 +226,7 @@ final class TabStore {
         let new = attach(rules == nil ? configurations[tab.profile]! : givenConfiguration, tab.profile, rules ?? userRules, at: index)
         detach(tab)
         new.restore(saved)
+        new.group = tab.group
         if beside === tab { beside = new }
         if isSelected { select(new) } else {
             arrange()
@@ -251,6 +262,51 @@ final class TabStore {
         tab.webView.load(URLRequest(url: url))
     }
 
+    // MARK: 정리
+
+    var canReopen: Bool { !closed.isEmpty }
+    /// 마지막에 닫은 탭을 있던 자리에 되살린다.
+    func reopenClosed() {
+        guard let last = closed.popLast() else { return }
+        let tab = attach(configurations[last.tab.profile]!, last.tab.profile, userRules, at: min(last.index, tabs.count))
+        tab.restore(last.tab)
+        tab.group = groups.first { $0.id == last.tab.group }
+        select(tab)
+    }
+
+    func pin(_ tab: Tab, _ isPinned: Bool) {
+        tab.isPinned = isPinned
+        if isPinned { move(tab, to: nil) }
+        saveSoon()
+    }
+    /// nil이면 묶음에서 뺀다.
+    func move(_ tab: Tab, to group: TabGroup?) {
+        tab.group = group
+        if group != nil { tab.isPinned = false }
+        dropEmptyGroups()
+        saveSoon()
+    }
+    func group(_ tab: Tab, named name: String) {
+        let group = TabGroup(name: name)
+        groups.append(group)
+        move(tab, to: group)
+    }
+    func rename(_ group: TabGroup, _ name: String) {
+        group.name = name
+        saveSoon()
+    }
+    func collapse(_ group: TabGroup, _ isCollapsed: Bool) {
+        group.isCollapsed = isCollapsed
+        saveSoon()
+    }
+    /// 묶음만 없애고 탭은 남긴다.
+    func ungroup(_ group: TabGroup) {
+        for tab in tabs where tab.group === group { tab.group = nil }
+        dropEmptyGroups()
+        saveSoon()
+    }
+    private func dropEmptyGroups() { groups.removeAll { group in !tabs.contains { $0.group === group } } }
+
     // MARK: 저장과 복원
 
     /// 사용자의 탭이 새 주소를 다 열었으면 방문 기록에 남긴다. 문서를 새로 열지 않고 주소만 바꾸는 사이트도 남는다.
@@ -271,7 +327,7 @@ final class TabStore {
         guard isRestored else { return }
         // 확장의 페이지는 주소가 켤 때마다 바뀌어 다시 열 수 없다.
         let mine = tabs.filter { ($0.rules.belongsToUser || $0.profile == .personal) && !$0.usesExtensionConfiguration }
-        archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0))
+        archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0, groups: groups.map(\.saved)))
         history.save()
     }
 
@@ -288,7 +344,13 @@ final class TabStore {
         // 복원하기 전에 사용자가 연 탭이 있으면 보던 것을 그대로 둔다.
         let isFirst = tabs.isEmpty
         if let saved = archive.read() {
-            for item in saved.tabs { attach(configurations[item.profile]!, item.profile, userRules).restore(item) }
+            groups = (saved.groups ?? []).map(TabGroup.init)
+            for item in saved.tabs {
+                let tab = attach(configurations[item.profile]!, item.profile, userRules)
+                tab.restore(item)
+                tab.group = groups.first { $0.id == item.group }
+            }
+            dropEmptyGroups()
             if isFirst, !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
         }
         if tabs.isEmpty { open(nil, select: true) }

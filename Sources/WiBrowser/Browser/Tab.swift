@@ -23,6 +23,9 @@ final class Tab: Identifiable {
     var usesExtensionConfiguration = false
     /// 아직 아무것도 열지 않은 새 탭. 첫 페이지가 도착하면 풀린다.
     var isBlank = false
+    /// 위에 고정했다. 묶음에는 들지 않는다.
+    var isPinned = false
+    var group: TabGroup?
     /// 뒤에서 열려 사용자가 아직 보지 않은 탭.
     var isUnseen = false
     private(set) var isPlayingSound = false
@@ -89,6 +92,7 @@ final class Tab: Identifiable {
         title = saved.title
         url = saved.url
         isBlank = saved.url == nil
+        isPinned = saved.isPinned == true
     }
 
     func wake() {
@@ -99,6 +103,9 @@ final class Tab: Identifiable {
     }
 
     var saved: SavedTab {
-        pending ?? SavedTab(title: title, url: url, profile: profile, state: webView.interactionState as? Data)
+        var saved = pending ?? SavedTab(title: title, url: url, profile: profile, state: webView.interactionState as? Data)
+        saved.isPinned = isPinned
+        saved.group = group?.id
+        return saved
     }
 }
