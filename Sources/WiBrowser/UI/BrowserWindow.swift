@@ -29,6 +29,8 @@ final class BrowserWindow: NSObject {
     private var fitsBoth = true
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private(set) lazy var captionPanel = CaptionPanel(captions: store.captions, hints: hints)
+    /// 자막이 전체 화면 영상 위에 떠 있다. 그동안 창 안의 자막은 숨긴다.
+    private(set) var captionsFloat = false
     /// 전체 화면으로 보면서 자막을 켰으면 그 탭.
     var captionedFullscreen: Tab? { store.captions.state == .off ? nil : store.tabs.first(where: \.isFullscreen) }
     var translatorShown: Bool { isWide && translator.isShown }
@@ -69,6 +71,8 @@ final class BrowserWindow: NSObject {
         translator.openElsewhere = { [weak self] in self?.store.open($0, select: true) }
         store.translate = { [weak self] in self?.translate($0) }
         watchUserInput()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(placeCaptions), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     }
 
     private var page: WKWebView? { store.selected?.webView }
@@ -136,8 +140,11 @@ final class BrowserWindow: NSObject {
     @objc func toggleCaptions() {
         if store.captions.state == .off { store.captions.start() } else { store.captions.stop() }
     }
-    func placeCaptions() {
-        if let tab = captionedFullscreen { captionPanel.show(on: tab.webView.window?.screen) } else { captionPanel.hide() }
+    @objc func placeCaptions() {
+        // 다른 스페이스로 옮겼으면 그곳의 앱을 가리지 않게 숨긴다.
+        let video = captionedFullscreen?.webView.window
+        captionsFloat = video?.isOnActiveSpace == true
+        if captionsFloat { captionPanel.show(on: video?.screen) } else { captionPanel.hide() }
     }
     @objc func describeScreen() {
         if describer.state != .hidden { return describer.close() }

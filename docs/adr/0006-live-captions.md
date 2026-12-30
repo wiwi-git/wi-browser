@@ -5,6 +5,7 @@
 
 ## 결정
 - 소리는 Core Audio의 프로세스 탭으로, 이 앱의 WebKit GPU 프로세스가 내는 것만 받는다. macOS가 "시스템 오디오 녹음" 권한을 묻는다.
+- 소리를 받는 가상 장치에는 탭만 담는다. 스피커를 함께 담으면 마이크가 달린 헤드셋에서 마이크까지 열린다. 첫 소리까지 시작을 붙잡는 `TapAutoStart`는 쓰지 않는다.
 - 글로 옮기기는 `SpeechAnalyzer`, 말 아닌 소리는 `SoundAnalysis`로 한다. 둘 다 맥 안에서 돈다.
 - 그 프로세스의 번호(`_gpuProcessIdentifier`)와 탭에서 소리가 나는지(`_isPlayingAudio`)는 WebKit의 비공개 값이다. 있는지 실행 중에 확인한다.
 

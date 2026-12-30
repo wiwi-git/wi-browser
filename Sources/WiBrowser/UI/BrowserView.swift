@@ -26,7 +26,7 @@ struct BrowserView: View {
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 0) {
                             NewTabNotice(store: browser.store)
-                            CaptionBar(captions: browser.store.captions)
+                            if !browser.captionsFloat { CaptionBar(captions: browser.store.captions) }
                             ReaderBar(browser: browser)
                             DescriptionCard(browser: browser)
                             ReadAloudBar(browser: browser)

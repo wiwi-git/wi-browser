@@ -1,7 +1,9 @@
 import AppKit
 import AVFoundation
+import CoreAudio
 import Foundation
 import SoundAnalysis
+import SwiftUI
 import Testing
 import WebKit
 import WiProtocol
@@ -9,17 +11,23 @@ import WiProtocol
 @testable import WiBrowser
 
 @MainActor private final class RecordedSource: SoundSource {
-    let sound: AsyncStream<Sound>
+    nonisolated let sound: AsyncStream<Sound>
     let output: AsyncStream<Sound>.Continuation
     var followed: [pid_t] = []
-    var problem: (any Error)?
+    /// 앞으로 몇 번 실패할지.
+    var failures = 0
+    var isLoud = false
     var isStopped = false
     init() { (sound, output) = AsyncStream.makeStream() }
-    func follow(_ process: pid_t) throws {
+    func follow(_ process: pid_t) throws -> Bool {
         followed.append(process)
-        if let problem { throw problem }
+        if failures > 0 {
+            failures -= 1
+            throw SoundTap.Problem(code: 1)
+        }
+        return true
     }
-    func heardSomething() -> Bool { false }
+    func heardSomething() -> Bool { isLoud }
     func stop() {
         isStopped = true
         output.finish()
@@ -79,7 +87,7 @@ extension BrowserTests {
         captions.isReady = { $0 != "ja-JP" }
         captions.player = { (42, true) }
         captions.start()
-        await eventually("따라감") { source.followed == [42] }
+        await eventually("따라감") { source.followed.first == 42 }
         output.yield(.words("안녕하", isFinal: false))
         await eventually("도중") { captions.shown == "안녕하" }
         output.yield(.words("안녕하세요.", isFinal: true))
@@ -102,15 +110,67 @@ extension BrowserTests {
 
         // 소리를 받지 못하면 이유를 보인다.
         let broken = RecordedSource()
-        broken.problem = SoundTap.Problem(code: 1)
+        broken.failures = 100
         let failing = LiveCaptions(paths: store.paths)
         failing.makeSource = { broken }
         failing.makeCaptions = { _, _ in AsyncThrowingStream { _ in } }
         failing.isReady = { _ in true }
         failing.player = { (42, true) }
+        failing.beat = .milliseconds(10)
         failing.start()
         await eventually("실패") { if case .failed(let reason) = failing.state { reason.contains("시스템 설정") } else { false } }
         await eventually("놓음") { broken.isStopped }
+        #expect(broken.followed.count == 5, "몇 번은 다시 해 본다")
+    }
+
+    @Test func 조용한_영상과_음소거와_권한을_가린다() async throws {
+        let captions = LiveCaptions(paths: store.paths)
+        let source = RecordedSource()
+        var isPlaying = true
+        captions.makeSource = { source }
+        captions.makeCaptions = { _, _ in AsyncThrowingStream { _ in } }
+        captions.isReady = { _ in true }
+        captions.player = { (42, isPlaying) }
+        captions.beat = .milliseconds(10)
+        // 한 번도 듣지 못하면 권한을 의심한다. 잠깐 실패해도 끄지 않는다.
+        source.failures = 3
+        captions.start()
+        await eventually("못 들음") { captions.isDeaf }
+        #expect(captions.state == .on)
+        source.isLoud = true
+        await eventually("들음") { !captions.isDeaf }
+        // 들은 뒤의 조용함은 영상이 조용한 것이다.
+        source.isLoud = false
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!captions.isDeaf && !captions.isIdle)
+        isPlaying = false
+        await eventually("소리 나는 탭 없음") { captions.isIdle && !captions.isDeaf }
+        captions.stop()
+        #expect(!captions.isIdle && captions.state == .off)
+    }
+
+    @Test func 마이크가_열리지_않게_탭만_담는다() throws {
+        let made = SoundTap.composition(UUID())
+        #expect((made[kAudioAggregateDeviceSubDeviceListKey] as? [String])?.isEmpty == true && made[kAudioAggregateDeviceMainSubDeviceKey] == nil)
+        #expect(made[kAudioAggregateDeviceIsPrivateKey] as? Bool == true && made[kAudioAggregateDeviceTapAutoStartKey] == nil)
+        #expect((made[kAudioAggregateDeviceTapListKey] as? [[String: Any]])?.count == 1)
+    }
+
+    @Test func 가장_큰_자막도_전체_화면_창에_들어간다() async throws {
+        let captions = LiveCaptions(paths: store.paths)
+        let (made, output) = AsyncThrowingStream<Caption, any Error>.makeStream()
+        captions.makeSource = { RecordedSource() }
+        captions.makeCaptions = { _, _ in made }
+        captions.isReady = { _ in true }
+        captions.start()
+        for _ in 0..<5 { captions.resize(1) }
+        output.yield(.words(String(repeating: "길게 이어지는 말소리를 크게 적는다. ", count: 20), isFinal: true))
+        output.yield(.noise("음악"))
+        await eventually("자막") { captions.noise != nil }
+        let frame = CaptionPanel.frame(in: NSRect(x: 0, y: 0, width: 1280, height: 800))
+        let size = ImageRenderer(content: CaptionBar(captions: captions).environment(browser.hints).frame(width: frame.width)).nsImage?.size
+        #expect(captions.settings.size == 56 && size!.height > 200 && size!.height <= frame.height, "\(size!) \(frame)")
+        captions.stop()
     }
 
     @Test func 전체_화면의_자막_창은_앱을_앞으로_가져오지_않는다() {

@@ -39,11 +39,15 @@ struct CaptionBar: View {
             }
         case .on:
             if captions.isDeaf {
-                Text("소리가 들어오지 않습니다. 시스템 설정의 “화면 및 시스템 오디오 녹음”에서 WiBrowser를 켜고 자막을 다시 켜 주세요.").fixedSize(horizontal: false, vertical: true)
+                Text("소리가 들어오지 않습니다. 영상이 조용한 것일 수 있습니다. 계속 그러면 시스템 설정의 “화면 및 시스템 오디오 녹음”에서 WiBrowser를 켜고 자막을 다시 켜 주세요.")
+                    .fixedSize(horizontal: false, vertical: true)
                 settingsButton
-            } else if captions.shown.isEmpty {
+            } else if captions.shown.isEmpty, captions.isIdle {
+                Text("소리 나는 영상이 없습니다. 영상이 음소거되어 있으면 자막이 나오지 않으니 음소거를 풀어 주세요.").fixedSize(horizontal: false, vertical: true)
+            } else if captions.shown.isEmpty, captions.noise == nil {
                 Text("소리를 기다리는 중…").foregroundStyle(.secondary)
-            } else {
+            }
+            if !captions.shown.isEmpty {
                 Text(captions.shown).font(.system(size: captions.settings.size, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

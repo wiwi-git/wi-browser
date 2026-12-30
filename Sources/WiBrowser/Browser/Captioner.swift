@@ -18,6 +18,11 @@ enum Captioner {
 
     /// 그 말의 자료를 애플에서 내려받는다.
     static func prepare(_ language: String) async throws {
+        // 앱마다 맡아 둘 수 있는 말의 수가 정해져 있다. 꽉 찼으면 다른 말을 놓는다.
+        let wanted = Locale(identifier: language).identifier(.bcp47), held = await AssetInventory.reservedLocales
+        if held.count >= AssetInventory.maximumReservedLocales, let other = held.first(where: { $0.identifier(.bcp47) != wanted }) {
+            await AssetInventory.release(reservedLocale: other)
+        }
         try await AssetInventory.assetInstallationRequest(supporting: [transcriber(language)])?.downloadAndInstall()
     }
 
@@ -34,7 +39,7 @@ enum Captioner {
                     guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
                         throw CocoaError(.featureUnsupported)
                     }
-                    let (input, feed) = AsyncStream<AnalyzerInput>.makeStream()
+                    let (input, feed) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(Sound.most))
                     let analyzer = SpeechAnalyzer(modules: [transcriber])
                     try await analyzer.start(inputSequence: input)
                     try await withThrowingTaskGroup(of: Void.self) { group in

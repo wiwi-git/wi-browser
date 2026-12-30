@@ -35,11 +35,15 @@ final class LiveCaptions {
     private(set) var draft = ""
     /// 방금 난 말 아닌 소리.
     private(set) var noise: String?
-    /// 소리가 나는데 들어오지 않는다. 권한이 없으면 macOS는 오류 대신 조용한 소리를 준다.
+    /// 켠 뒤로 소리가 난다는데 한 번도 들어오지 않았다. 권한이 없으면 macOS는 오류 대신 조용한 소리를 준다.
     private(set) var isDeaf = false
+    /// 켰는데 소리 나는 탭이 없다. 음소거한 영상도 그렇다.
+    private(set) var isIdle = false
 
     /// 소리를 내는 프로세스와, 지금 소리가 나는지.
     @ObservationIgnored var player: () -> (process: pid_t?, isPlaying: Bool) = { (nil, false) }
+    /// 소리를 살피는 틈.
+    @ObservationIgnored var beat = Duration.seconds(1)
     @ObservationIgnored var makeSource: @MainActor () -> any SoundSource = { SoundTap() }
     @ObservationIgnored var makeCaptions: Maker = Captioner.captions
     @ObservationIgnored var isReady: @Sendable (String) async -> Bool = Captioner.isReady
@@ -75,7 +79,7 @@ final class LiveCaptions {
                 try await Captioner.prepare(settings.language.rawValue)
                 if !Task.isCancelled { start() }
             } catch {
-                if !Task.isCancelled { state = .failed("\(settings.language.label) 자료를 내려받지 못했습니다. 인터넷 연결을 확인해 주세요.") }
+                if !Task.isCancelled { state = .failed("\(settings.language.label) 자료를 내려받지 못했습니다. 인터넷 연결과 디스크의 빈 자리를 확인해 주세요. (\(error.localizedDescription))") }
             }
         }
     }
@@ -86,7 +90,7 @@ final class LiveCaptions {
         clearing?.cancel()
         work = nil
         state = .off
-        (spoken, draft, noise, isDeaf) = ("", "", nil, false)
+        (spoken, draft, noise, isDeaf, isIdle) = ("", "", nil, false, false)
     }
 
     func choose(_ language: Language) {
@@ -106,7 +110,7 @@ final class LiveCaptions {
         let following = Task { await follow(source) }
         defer {
             following.cancel()
-            source.stop()
+            Task { await source.stop() }
         }
         do {
             for try await caption in makeCaptions(source.sound, language) {
@@ -121,17 +125,25 @@ final class LiveCaptions {
 
     /// 소리를 내는 프로세스는 처음 소리가 날 때 생기고, 스피커도 도중에 바뀐다.
     private func follow(_ source: any SoundSource) async {
-        var silent = 0
+        var silent = 0, idle = 0, failures = 0, hasHeard = false
         while !Task.isCancelled {
             let (process, isPlaying) = player()
-            do { if let process { try source.follow(process) } } catch {
-                fail(error.localizedDescription)
-                return
+            var isListening = false
+            do {
+                if let process { isListening = try await source.follow(process) }
+                failures = 0
+            } catch {
+                // 스피커를 바꾸는 순간에는 잠깐 안 될 수 있다.
+                failures += 1
+                if failures >= 5, !Task.isCancelled { return fail(error.localizedDescription) }
             }
-            let heard = source.heardSomething()
-            silent = isPlaying && !heard ? silent + 1 : 0
-            isDeaf = silent >= 8
-            try? await Task.sleep(for: .seconds(1))
+            if await source.heardSomething() { hasHeard = true }
+            if Task.isCancelled { return }
+            // 한 번이라도 들었으면 권한은 있다. 지금 조용한 것은 영상이 조용한 것이다.
+            silent = isListening && isPlaying && !hasHeard ? silent + 1 : 0
+            idle = isPlaying ? 0 : idle + 1
+            (isDeaf, isIdle) = (silent >= 8, idle >= 4)
+            try? await Task.sleep(for: beat)
         }
     }
 

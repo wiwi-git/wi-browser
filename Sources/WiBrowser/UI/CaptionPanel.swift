@@ -22,9 +22,10 @@ final class CaptionPanel {
         panel.contentView = host
     }
 
+    /// 가장 큰 글자도 다 들어가는 높이. 빈 곳은 투명해서 누르면 영상이 받는다.
     /// 화면 아래쪽 가운데. 영상의 조작 막대를 덮지 않게 조금 띄운다.
     static func frame(in screen: NSRect) -> NSRect {
-        let width = min(800, screen.width - 40), height = min(360, screen.height * 0.5)
+        let width = min(800, screen.width - 40), height = min(520, screen.height * 0.65)
         return NSRect(x: screen.midX - width / 2, y: screen.minY + 70, width: width, height: height)
     }
 
