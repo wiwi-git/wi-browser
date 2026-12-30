@@ -22,12 +22,12 @@ final class ToolRouter {
             entry.finish(.done)
             record(entry, of: session)
             return ToolResponse(
-                id: request.id, text: output.text, isError: false, image: output.image?.base64EncodedString())
+                id: request.id, text: session.takeNews() + output.text, isError: false, image: output.image?.base64EncodedString())
         } catch {
             let error = session.isPaused ? Self.interrupted(session) : error
             entry.finish(.failed((error as? ToolError)?.code ?? "오류"))
             record(entry, of: session)
-            return ToolResponse(id: request.id, text: "\(error)", isError: true)
+            return ToolResponse(id: request.id, text: session.takeNews() + "\(error)", isError: true)
         }
     }
 

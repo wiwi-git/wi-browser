@@ -19,7 +19,9 @@ private extension URL {
 
 extension TabEvents: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let tab = tab(webView), let url = action.request.url, tab.rules.allows(url) else { return .cancel }
+        guard let tab = tab(webView), let url = action.request.url,
+            tab.rules.allows(url, isPage: action.targetFrame?.isMainFrame != false)
+        else { return .cancel }
         let isRepeat = [.reload, .backForward, .formResubmitted].contains(action.navigationType)
         if isRepeat, action.request.httpMethod == "POST", !tab.rules.allowsResubmission() { return .cancel }
         if action.shouldPerformDownload {

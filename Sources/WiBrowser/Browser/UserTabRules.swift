@@ -13,7 +13,7 @@ final class UserTabRules: TabRules {
     let allowsExtensionPages = true
     let mediaPermission = WKPermissionDecision.prompt
 
-    func allows(_ url: URL) -> Bool { true }
+    func allows(_ url: URL, isPage: Bool) -> Bool { true }
     func allowsResubmission() -> Bool { true }
 
     /// mailto: 같은 다른 앱의 주소는 사용자가 직접 눌렀을 때만 넘긴다.

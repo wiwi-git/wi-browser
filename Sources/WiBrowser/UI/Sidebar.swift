@@ -18,12 +18,15 @@ struct Sidebar: View {
                     header("내 탭") {
                         Button("새 탭", systemImage: "plus") { browser.newTab() }.hint("새 탭 (⌘T)")
                     }
-                    ForEach(store.tabs.filter { $0.owner == nil }) { TabRow(tab: $0, store: store).id("탭 \($0.id)") }
+                    ForEach(store.tabs.filter { $0.owner == nil }) { TabRow(tab: $0, browser: browser).id("탭 \($0.id)") }
                     ForEach(aiGroups, id: \.id) { group in
                         header(group.session.label) {
-                            Button("모두 닫기", systemImage: "xmark") { group.tabs.forEach(store.close) }.hint("이 AI의 탭 모두 닫기")
+                            Button("모두 닫기", systemImage: "xmark") {
+                                // 내가 보던 탭은 닫지 않고 되찾는다.
+                                for tab in group.tabs { if tab.isGiven { browser.takeBack(tab) } else { store.close(tab) } }
+                            }.hint("이 AI의 탭 모두 닫기")
                         }.padding(.top, 10)
-                        ForEach(group.tabs) { TabRow(tab: $0, store: store).id("탭 \($0.id)") }
+                        ForEach(group.tabs) { TabRow(tab: $0, browser: browser).id("탭 \($0.id)") }
                     }
                 }.padding(8)
             }
@@ -47,14 +50,15 @@ struct Sidebar: View {
 
 private struct TabRow: View {
     let tab: Tab
-    let store: TabStore
+    let browser: BrowserWindow
+    private var store: TabStore { browser.store }
     @State private var hovering = false
     @State private var flashes = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 그림으로만 보이는 것을 말로 옮긴다.
     private var status: String {
         [
-            tab.owner.map { "\($0.label)의 탭" } ?? (tab.profile == .ai ? "AI 프로필" : nil), tab.isLoading ? "불러오는 중" : nil,
+            tab.owner.map { tab.isGiven ? "\($0.label)에게 넘긴 탭" : "\($0.label)의 탭" } ?? (tab.profile == .ai ? "AI 프로필" : nil), tab.isLoading ? "불러오는 중" : nil,
             tab.loadError != nil ? "열지 못함" : nil, tab.isUnseen ? "아직 보지 않음" : nil,
             tab.isPlayingSound ? "소리 나는 중" : nil,
         ].compactMap { $0 }.joined(separator: ", ")
@@ -66,8 +70,8 @@ private struct TabRow: View {
                 if tab.isLoading {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: tab.loadError != nil ? "exclamationmark.triangle" : tab.profile == .ai ? "sparkles" : "globe")
-                        .foregroundStyle(tab.profile == .ai ? AnyShapeStyle(tab.owner?.color ?? .purple) : AnyShapeStyle(.secondary))
+                    Image(systemName: tab.loadError != nil ? "exclamationmark.triangle" : tab.isGiven ? "arrowshape.turn.up.right.fill" : tab.profile == .ai ? "sparkles" : "globe")
+                        .foregroundStyle(tab.profile == .ai || tab.isGiven ? AnyShapeStyle(tab.owner?.color ?? .purple) : AnyShapeStyle(.secondary))
                 }
             }.frame(width: 16)
             Text(tab.label).lineLimit(1).truncationMode(.tail)
@@ -96,6 +100,11 @@ private struct TabRow: View {
         .onTapGesture { store.select(tab) }
         .onHover { hovering = $0 }
         .hint(tab.label)
+        .contextMenu {
+            if tab.isGiven { Button("AI에게서 되찾기") { browser.takeBack(tab) } }
+            if browser.agents.canGive(tab) { GiveButtons(browser: browser, tab: tab) }
+            Button("탭 닫기") { store.close(tab) }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.label)
         .accessibilityValue(status)

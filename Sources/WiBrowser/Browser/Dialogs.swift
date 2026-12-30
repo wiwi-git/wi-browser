@@ -28,6 +28,16 @@ enum Dialogs {
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
+    /// 되돌리기 어렵거나 조심할 일을 하기 전에 묻는다.
+    static func confirm(_ title: String, _ info: String, button: String, in window: NSWindow) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "취소")
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+    }
+
     /// 서버가 요구한 이름과 비밀번호를 묻는다. 앱을 끌 때까지만 기억한다.
     static func credential(for challenge: URLAuthenticationChallenge, in window: NSWindow) async -> URLCredential? {
         let space = challenge.protectionSpace

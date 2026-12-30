@@ -21,7 +21,8 @@ protocol TabRules: AnyObject {
     var allowsExtensionPages: Bool { get }
     var mediaPermission: WKPermissionDecision { get }
 
-    func allows(_ url: URL) -> Bool
+    /// `isPage`는 프레임이 아니라 탭 전체가 옮겨 가는 경우다.
+    func allows(_ url: URL, isPage: Bool) -> Bool
     /// 뒤로 가기나 새로고침으로 이미 보낸 양식을 또 보내도 되는지.
     func allowsResubmission() -> Bool
     /// 웹이 아닌 주소. `clicked`는 링크를 눌러서 온 경우다.

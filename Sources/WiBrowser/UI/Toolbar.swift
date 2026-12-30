@@ -16,6 +16,10 @@ struct Toolbar: View {
                 if tab?.isLoading == true { browser.stop() } else { browser.reload() }
             }
             HStack(spacing: 6) {
+                if let tab, tab.isGiven, let owner = tab.owner {
+                    Label("\(owner.label)에게 넘긴 탭", systemImage: "arrowshape.turn.up.right.fill").font(.caption).foregroundStyle(owner.color).fixedSize()
+                    Button("되찾기") { browser.takeBack(tab) }.controlSize(.small).hint("AI에게 넘긴 탭 되찾기")
+                }
                 if tab?.profile == .ai {
                     Label("AI 프로필", systemImage: "sparkles").font(.caption).foregroundStyle(.purple)
                 }
@@ -50,6 +54,13 @@ struct Toolbar: View {
                 isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)", isEnabled: tab?.url?.recordable != nil
             ) { browser.toggleBookmark() }
             ExtensionsMenu(browser: browser)
+            if let tab, browser.agents.canGive(tab), !browser.receivers.isEmpty {
+                Menu { GiveButtons(browser: browser, tab: tab) } label: {
+                    Image(systemName: "arrowshape.turn.up.right").frame(width: 20, height: 20)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .hint("이 탭을 AI에게 넘기기").accessibilityLabel("이 탭을 AI에게 넘기기")
+            }
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 IconButton("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
@@ -86,6 +97,17 @@ struct Toolbar: View {
     private func suggest() {
         guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
         browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
+    }
+}
+
+/// 탭을 넘길 AI를 고른다.
+struct GiveButtons: View {
+    let browser: BrowserWindow
+    let tab: Tab
+    var body: some View {
+        ForEach(browser.receivers) { session in
+            Button("\(session.label)에게 넘기기…") { Task { await browser.give(tab, to: session) } }
+        }
     }
 }
 

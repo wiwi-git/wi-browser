@@ -28,6 +28,10 @@ final class BrowserWindow: NSObject {
     /// 번역과 AI 활동을 함께 놓아도 페이지가 보이는 너비.
     private var fitsBoth = true
     @ObservationIgnored private var monitor: Any?
+    /// 테스트에서는 바꿔 끼운다.
+    @ObservationIgnored lazy var confirm: (_ title: String, _ info: String, _ button: String) async -> Bool = { [window] in
+        await Dialogs.confirm($0, $1, button: $2, in: window)
+    }
     @ObservationIgnored private(set) lazy var captionPanel = CaptionPanel(captions: store.captions, hints: hints)
     /// 자막이 전체 화면 영상 위에 떠 있다. 그동안 창 안의 자막은 숨긴다.
     private(set) var captionsFloat = false
@@ -78,9 +82,11 @@ final class BrowserWindow: NSObject {
     private var page: WKWebView? { store.selected?.webView }
 
     func go(_ text: String) {
-        guard let tab = store.selected, let url = AddressInput.url(from: text) else {
+        guard var tab = store.selected, let url = AddressInput.url(from: text) else {
             return notice = Notice("열 수 없는 주소입니다. 주소나 검색할 말을 다시 확인해 주세요.")
         }
+        // 넘긴 탭에서 직접 다른 곳으로 가려면 먼저 되찾는다.
+        if tab.isGiven { tab = agents.takeBack(tab) }
         notice = nil
         tab.clearError()
         tab.webView.load(URLRequest(url: url))
@@ -100,6 +106,29 @@ final class BrowserWindow: NSObject {
     func openFromLibrary(_ url: URL) {
         library = nil
         if store.selected?.rules.belongsToUser == true { go(url.absoluteString) } else { store.open(url, select: true) }
+    }
+
+    /// 탭을 넘길 수 있는 AI.
+    var receivers: [Session] { agents.sessions.filter { $0.connected && $0.admitted == true } }
+
+    func give(_ tab: Tab, to session: Session) async {
+        guard agents.canGive(tab), let host = tab.url?.host() else {
+            return notice = Notice("이 탭은 AI에게 넘길 수 없습니다. 웹페이지가 열린 내 탭만 넘길 수 있습니다.")
+        }
+        let isSure = await confirm(
+            "이 탭을 \(session.label)에게 넘길까요?",
+            "\(host)에 로그인되어 있으면 AI도 그 화면을 읽고 조작할 수 있습니다. 결제나 삭제 같은 위험한 일은 그대로 먼저 묻습니다.\n\nAI는 이 사이트 밖으로 나가지 못합니다. 페이지를 다시 열기 때문에 쓰던 글이 사라질 수 있습니다.",
+            "넘기기")
+        // 묻는 동안 다른 사이트로 옮겨 갔으면 허락한 것과 다르다.
+        guard isSure else { return }
+        guard tab.url?.host() == host, agents.give(tab, to: session) != nil else {
+            return notice = Notice("그사이 페이지나 연결이 바뀌어 넘기지 않았습니다.")
+        }
+        Announcer.say("\(session.label)에게 넘겼습니다")
+    }
+    func takeBack(_ tab: Tab) {
+        agents.takeBack(tab)
+        Announcer.say("탭을 되찾았습니다")
     }
 
     /// 커서는 새 탭 화면의 검색칸이 가져간다.

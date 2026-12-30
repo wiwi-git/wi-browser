@@ -1,8 +1,12 @@
 import WebKit
 
-/// AI가 연 탭. 창을 띄우지 않고 막거나, 사용자의 승인을 받는다. 처리한 일은 다음 도구 결과에 싣는다.
+/// AI가 쓰는 탭. 창을 띄우지 않고 막거나, 사용자의 승인을 받는다. 처리한 일은 다음 도구 결과에 싣는다.
 final class AITabRules: TabRules {
     let session: Session
+    /// 사용자가 넘겨준 탭이면 그 사이트. 내 로그인 상태가 담긴 탭이라 AI는 이 사이트 안에서만 움직인다.
+    let givenSite: String?
+    /// 사용자가 넘겨준 탭이 띄운 창. 사용자가 보던 탭은 아니다.
+    let isPopup: Bool
     private weak var agents: Agents?
     /// 앱이 대신 처리한 일. 도구 결과에 실으면 비운다.
     var notices: [String] = []
@@ -18,8 +22,10 @@ final class AITabRules: TabRules {
     /// 승인이나 서버의 응답을 기다리는 다운로드의 수. 탭을 닫으면 함께 사라진다.
     var waitingDownloads: Int { askingDownloads + startingDownloads + allowedDownloads.count { Date.now.timeIntervalSince($0) < 5 } }
 
-    init(session: Session, agents: Agents) {
+    init(session: Session, agents: Agents, givenSite: String? = nil, isPopup: Bool = false) {
         self.session = session
+        self.givenSite = givenSite
+        self.isPopup = isPopup
         self.agents = agents
     }
 
@@ -29,8 +35,19 @@ final class AITabRules: TabRules {
     let allowsExtensionPages = false
     let mediaPermission = WKPermissionDecision.deny
 
-    func allows(_ url: URL) -> Bool {
+    /// 넘겨받은 사이트와 그 하위 도메인인지. 넘겨받은 탭이 아니면 어디든 갈 수 있다.
+    func staysOnSite(_ url: URL) -> Bool {
+        guard let givenSite, let host = url.host(), !host.isEmpty else { return true }
+        let new = SitePermissions.normalize(host)
+        return new == givenSite || new.hasSuffix("." + givenSite)
+    }
+
+    func allows(_ url: URL, isPage: Bool) -> Bool {
         let host = url.host() ?? ""
+        if isPage, !staysOnSite(url) {
+            notices.append("사용자가 넘겨준 탭이라 \(givenSite ?? "") 밖으로 나가지 않았습니다: \(host). 다른 사이트는 navigate의 new_tab으로 여세요.")
+            return false
+        }
         guard agents?.gate.permissions.level(host) == .block else { return true }
         notices.append("사용자가 차단한 사이트라 열지 않았습니다: \(host)")
         return false
@@ -100,7 +117,7 @@ final class AITabRules: TabRules {
 
     func rulesForPopup() -> any TabRules {
         guard let agents else { return self }
-        return AITabRules(session: session, agents: agents)
+        return AITabRules(session: session, agents: agents, givenSite: givenSite, isPopup: givenSite != nil)
     }
     func didOpen(popup: Tab, from opener: Tab) { session.currentTab = popup }
     func didClose(_ tab: Tab) {
@@ -119,7 +136,9 @@ final class AITabRules: TabRules {
 }
 
 extension Tab {
-    /// AI가 연 탭이면 그 규칙. 사용자가 연 탭은 nil이고 AI가 볼 수 없다.
+    /// AI가 쓰는 탭이면 그 규칙. 사용자의 탭은 nil이고 AI가 볼 수 없다.
     var ai: AITabRules? { rules as? AITabRules }
     var owner: Session? { ai?.session }
+    /// 사용자가 AI에게 넘겨준 탭.
+    var isGiven: Bool { ai?.givenSite != nil }
 }

@@ -27,6 +27,8 @@ final class TabStore {
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var isRestored = false
     @ObservationIgnored private var configurations: [Profile: WKWebViewConfiguration]
+    /// 사용자가 AI에게 넘긴 탭. 개인 로그인은 그대로 쓰고, 읽기 스크립트를 넣는다.
+    @ObservationIgnored private let givenConfiguration: WKWebViewConfiguration
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private let archive: PrivateFile<SavedTabs>
     @ObservationIgnored private lazy var events = TabEvents(store: self)
@@ -45,14 +47,22 @@ final class TabStore {
         extensions = Extensions(paths: paths)
         let personal = Profile.personal.configuration(paths), ai = Profile.ai.configuration(paths)
         configurations = [.personal: personal, .ai: ai]
+        givenConfiguration = personal.copy() as! WKWebViewConfiguration
         extensions.install(in: personal, .personal)
         extensions.install(in: ai, .ai)
         captions.player = { [weak self] in
             let tabs = self?.tabs ?? []
             return (tabs.lazy.compactMap(\.webView.soundProcess).first, tabs.contains(where: \.isPlayingSound))
         }
-        // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭에는 넣지 않는다.
-        PageBridge { [weak self] in self?.tab(for: $0)?.page }.install(in: ai)
+        // 확장을 넣은 뒤에 베껴야 넘긴 탭에서도 광고가 막힌다. 스크립트를 담는 곳은 나눠 개인 탭에 섞이지 않게 한다.
+        givenConfiguration.webExtensionController = personal.webExtensionController
+        givenConfiguration.userContentController = WKUserContentController()
+        givenConfiguration.preferences = personal.preferences.copy() as! WKPreferences
+        givenConfiguration.preferences.inactiveSchedulingPolicy = .none
+        // 읽기 스크립트는 AI가 쓰는 탭에만 넣는다. 개인 탭에는 넣지 않는다.
+        for configuration in [ai, givenConfiguration] {
+            PageBridge { [weak self] in self?.tab(for: $0)?.page }.install(in: configuration)
+        }
         extensions.store = self
     }
 
@@ -104,8 +114,8 @@ final class TabStore {
     func dismissNotice() { justOpened = nil }
 
     /// 보이지 않는 탭도 숨기지 않고 선택된 탭 뒤에 둔다. 그래야 WebKit이 멈추지 않고 입력을 받는다.
-    private func attach(_ configuration: WKWebViewConfiguration, _ profile: Profile, _ rules: any TabRules) -> Tab {
-        let webView = profile == .ai
+    private func attach(_ configuration: WKWebViewConfiguration, _ profile: Profile, _ rules: any TabRules, at index: Int? = nil) -> Tab {
+        let webView = profile == .ai || !rules.belongsToUser
             ? PageView(frame: container.bounds, configuration: configuration) : UserMenuWebView(frame: container.bounds, configuration: configuration)
         let tab = Tab(id: nextID, webView: webView, profile: profile, rules: rules) { [weak self, weak webView] in
             self?.recordVisit(webView)
@@ -123,7 +133,7 @@ final class TabStore {
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         container.addSubview(webView, positioned: .below, relativeTo: container.subviews.first)
-        tabs.append(tab)
+        tabs.insert(tab, at: index ?? tabs.count)
         extensions.didOpen(tab)
         saveSoon()
         return tab
@@ -141,8 +151,26 @@ final class TabStore {
 
     /// 탭을 닫는다. 마지막 탭이면 빈 탭을 하나 연다.
     func close(_ tab: Tab) {
-        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
-        tabs.remove(at: index)
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        detach(tab)
+        if selected === tab { selectNeighbor(of: tab) }
+        saveSoon()
+    }
+
+    /// 개인 탭의 주인을 바꾼다. nil이면 사용자다. 웹뷰의 설정은 바꿀 수 없어, 같은 자리에 새로 만들고 페이지와 뒤로 가기 기록을 옮긴다.
+    @discardableResult
+    func reopen(_ tab: Tab, rules: (any TabRules)?) -> Tab {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return tab }
+        let saved = tab.saved, isSelected = selected === tab
+        let new = attach(rules == nil ? configurations[tab.profile]! : givenConfiguration, tab.profile, rules ?? userRules, at: index)
+        detach(tab)
+        new.restore(saved)
+        if isSelected { select(new) } else { new.wake() }
+        return new
+    }
+
+    private func detach(_ tab: Tab) {
+        tabs.removeAll { $0 === tab }
         if justOpened === tab { justOpened = nil }
         extensions.didClose(tab)
         readAloud.stop(for: tab.webView)
@@ -151,8 +179,6 @@ final class TabStore {
         tab.webView.uiDelegate = nil
         tab.webView.removeFromSuperview()
         tab.rules.didClose(tab)
-        if selected === tab { selectNeighbor(of: tab) }
-        saveSoon()
     }
 
     /// AI 탭으로 갑자기 넘어가지 않도록 사용자의 탭을 먼저 고른다.
@@ -182,14 +208,14 @@ final class TabStore {
         history.record(url, title: webView.title ?? "")
     }
 
-    /// 사용자의 탭만 저장한다. AI의 탭은 연결이 끝나면 이어서 쓸 주인이 없다.
+    /// 사용자의 탭만 저장한다. AI의 탭은 연결이 끝나면 이어서 쓸 주인이 없다. AI에게 넘긴 탭은 다시 켜면 돌아온다.
     func save() {
         saving?.cancel()
         saving = nil
         // 복원하기 전에 저장하면 지난 탭을 잃는다.
         guard isRestored else { return }
         // 확장의 페이지는 주소가 켤 때마다 바뀌어 다시 열 수 없다.
-        let mine = tabs.filter { $0.rules.belongsToUser && !$0.usesExtensionConfiguration }
+        let mine = tabs.filter { ($0.rules.belongsToUser || $0.profile == .personal) && !$0.usesExtensionConfiguration }
         archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0))
         history.save()
     }
