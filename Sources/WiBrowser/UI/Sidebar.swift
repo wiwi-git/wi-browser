@@ -60,7 +60,7 @@ private struct TabRow: View {
         [
             tab.owner.map { tab.isGiven ? "\($0.label)에게 넘긴 탭" : "\($0.label)의 탭" } ?? (tab.profile == .ai ? "AI 프로필" : nil), tab.isLoading ? "불러오는 중" : nil,
             tab.loadError != nil ? "열지 못함" : nil, tab.isUnseen ? "아직 보지 않음" : nil,
-            tab.isPlayingSound ? "소리 나는 중" : nil,
+            tab.isPlayingSound ? "소리 나는 중" : nil, tab === store.beside ? "옆에 보임" : nil,
         ].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -86,7 +86,7 @@ private struct TabRow: View {
             }
         }
         .padding(.horizontal, 8).frame(height: 30)
-        .background(tab === store.selected ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
+        .background(tab === store.selected ? AnyShapeStyle(.selection.opacity(0.35)) : tab === store.beside ? AnyShapeStyle(.selection.opacity(0.15)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
         .background(Color.accentColor.opacity(flashes ? 0.7 : 0), in: .rect(cornerRadius: 7))
         // 새로 열린 탭은 잠깐 밝혔다가 서서히 되돌린다.
         .task(id: store.justOpened?.id) {
@@ -103,6 +103,11 @@ private struct TabRow: View {
         .contextMenu {
             if tab.isGiven { Button("AI에게서 되찾기") { browser.takeBack(tab) } }
             if browser.agents.canGive(tab) { GiveButtons(browser: browser, tab: tab) }
+            if tab === store.beside {
+                Button("화면 나누기 끝내기") { store.unsplit() }
+            } else if tab !== store.selected {
+                Button("옆에 나란히 보기") { store.split(with: tab, onLeft: tab.owner == nil && store.selected?.owner != nil) }
+            }
             Button("탭 닫기") { store.close(tab) }
         }
         .accessibilityElement(children: .ignore)

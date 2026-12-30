@@ -35,7 +35,8 @@ struct NewTabPage: View {
         .task {
             // 앞의 새 탭 화면이 사라지면서 커서를 거둬 가므로, 그 뒤에 가져온다.
             try? await Task.sleep(for: .milliseconds(50))
-            if !Task.isCancelled { focused = true }
+            // 나눠 볼 때 옆 화면이 커서를 가져가지 않는다.
+            if !Task.isCancelled, tab === store.selected { focused = true }
         }
     }
 
@@ -89,6 +90,7 @@ struct NewTabPage: View {
 
     private func open(_ address: String) {
         suggestions.hide()
+        store.select(tab)
         browser.go(address)
     }
 }

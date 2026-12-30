@@ -14,15 +14,7 @@ struct BrowserView: View {
                 if browser.showsFind { FindBar(browser: browser) }
                 Divider()
                 WebArea(view: browser.store.container)
-                    .overlay {
-                        if let tab = browser.store.selected, tab.page.isUnsafe {
-                            UnsafePage(page: tab.page).id(tab.id)
-                        } else if let tab = browser.store.selected, let error = tab.loadError {
-                            ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
-                        } else if let tab = browser.store.selected, tab.isBlank {
-                            NewTabPage(browser: browser, tab: tab).id(tab.id)
-                        }
-                    }
+                    .overlay { PaneCovers(browser: browser) }
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 0) {
                             NewTabNotice(store: browser.store)
@@ -57,6 +49,41 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $browser.showsExtensions) { ExtensionsView(browser: browser) }
         .sheet(item: $browser.library) { LibraryView(browser: browser, section: $0) }
+    }
+}
+
+/// 보이는 탭마다, 웹페이지 대신 보일 화면을 덮는다.
+private struct PaneCovers: View {
+    let browser: BrowserWindow
+
+    var body: some View {
+        let store = browser.store, panes = store.panes
+        GeometryReader { area in
+            let frames = PaneContainer.frames(count: panes.count, ratio: store.splitRatio, in: area.size)
+            ForEach(Array(zip(panes, frames)), id: \.0.id) { tab, frame in
+                cover(tab)
+                    .frame(width: frame.width, height: frame.height)
+                    // 어느 쪽에 주소창과 단축키가 쓰이는지 보인다.
+                    .overlay(alignment: .top) {
+                        if panes.count == 2, tab === store.selected {
+                            Rectangle().fill(.tint).frame(height: 3).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .offset(x: frame.minX)
+            }
+        }
+    }
+
+    @ViewBuilder private func cover(_ tab: Tab) -> some View {
+        if tab.page.isUnsafe {
+            UnsafePage(page: tab.page).id(tab.id)
+        } else if let error = tab.loadError {
+            ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
+        } else if tab.isBlank {
+            NewTabPage(browser: browser, tab: tab).id(tab.id)
+        } else {
+            Color.clear.allowsHitTesting(false)
+        }
     }
 }
 

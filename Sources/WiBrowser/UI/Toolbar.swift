@@ -64,6 +64,7 @@ struct Toolbar: View {
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 IconButton("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
+            IconButton("rectangle.split.2x1", browser.store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)") { browser.toggleSplit() }
             IconButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
             IconButton("speaker.wave.2", readingLabel, isEnabled: tab?.isBlank == false) { browser.readAloud() }
             IconButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", isEnabled: tab?.isBlank == false) { browser.describeScreen() }

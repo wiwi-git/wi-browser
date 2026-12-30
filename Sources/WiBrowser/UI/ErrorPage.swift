@@ -17,7 +17,10 @@ struct ErrorPage: View {
                 Text(message)
             }
             HStack {
-                Button("다시 시도") { browser.reload() }.keyboardShortcut(.defaultAction)
+                Button("다시 시도") {
+                    browser.store.select(tab)
+                    browser.reload()
+                }.keyboardShortcut(.defaultAction)
                 if tab.blockedCertificate != nil {
                     Button(showsDetails ? "간단히" : "자세히") { showsDetails.toggle() }
                 }

@@ -247,6 +247,7 @@ final class BrowserWindow: NSObject {
                 guard let self else { return false }
                 if event.type != .keyUp { self.hints.hide() }
                 if self.isExtraClick(event) { return true }
+                self.chooseSide(event)
                 self.noticeUser(event)
                 return false
             } ? nil : event
@@ -257,6 +258,38 @@ final class BrowserWindow: NSObject {
     private func isExtraClick(_ event: NSEvent) -> Bool {
         (event.type == .leftMouseDown || event.type == .leftMouseUp) && event.window === window && event.clickCount > 1
             && Date.now.timeIntervalSince(agents.approvals.lastAnswer) < NSEvent.doubleClickInterval + 0.3
+    }
+
+    /// 나눠 보는 옆 화면을 누르면 그쪽을 고른다. 주소창과 단축키가 그쪽에 쓰인다.
+    private func chooseSide(_ event: NSEvent) {
+        guard event.type == .leftMouseDown || event.type == .rightMouseDown, event.window === window, let beside = store.beside,
+            suggestions.items.isEmpty, beside.webView.superview === store.container
+        else { return }
+        let point = store.container.convert(event.locationInWindow, from: nil)
+        guard beside.webView.frame.contains(point) else { return }
+        let hit = window.contentView?.superview?.hitTest(event.locationInWindow)
+        // 웹페이지 위에 뜬 자막이나 승인 막대를 누른 것은 빼고 본다.
+        if hit?.isDescendant(of: beside.webView) == true || beside.isBlank || beside.loadError != nil || beside.page.isUnsafe {
+            store.select(beside)
+        }
+    }
+
+    /// 옆에 보일 탭을 골라 나누거나, 나눈 것을 끝낸다. 내 탭은 왼쪽에, AI의 탭은 오른쪽에 둔다.
+    @objc func toggleSplit() {
+        if store.beside != nil {
+            store.unsplit()
+            return Announcer.say("화면 나누기를 끝냈습니다")
+        }
+        guard let selected = store.selected else { return }
+        if selected.owner != nil {
+            let mine = store.tabs.last { $0.owner == nil } ?? store.open(nil, select: false)
+            store.split(with: mine, onLeft: true)
+        } else {
+            let working = agents.sessions.last { $0.connected && $0.currentTab != nil }?.currentTab
+            store.split(with: working ?? store.tabs.last { $0 !== selected } ?? store.open(nil, select: false))
+        }
+        store.dismissNotice()
+        if let beside = store.beside { Announcer.say("\(beside.label)을(를) 옆에 엽니다") }
     }
 
     private func noticeUser(_ event: NSEvent) {

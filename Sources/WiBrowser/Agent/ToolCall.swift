@@ -221,7 +221,7 @@ struct ToolCall {
 
     func pointCursor(in tab: Tab, at point: CGPoint, box: CGRect?) async {
         let scale = tab.page.scale
-        let watched = store.selected === tab && tab.webView.window?.occlusionState.contains(.visible) == true
+        let watched = store.panes.contains { $0 === tab } && tab.webView.window?.occlusionState.contains(.visible) == true
         await tab.ai?.cursor(in: tab.webView).move(
             to: CGPoint(x: point.x * scale, y: point.y * scale),
             box: box?.applying(CGAffineTransform(scaleX: scale, y: scale)), watched: watched)

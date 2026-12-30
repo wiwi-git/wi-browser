@@ -48,6 +48,7 @@ enum MainMenu {
             own("축소", #selector(BrowserWindow.zoomOut), "-"),
             own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
             own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
+            own("화면 나누기/끝내기", #selector(BrowserWindow.toggleSplit), "\\"),
             own("본문 크게 보기", #selector(BrowserWindow.toggleReader), "b", shift: true),
             own("본문 소리로 읽기/멈추기", #selector(BrowserWindow.readAloud), "r", shift: true),
             own("읽기 끝내기", #selector(BrowserWindow.stopReading)),

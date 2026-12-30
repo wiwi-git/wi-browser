@@ -8,6 +8,17 @@ import WiProtocol
 final class TabStore {
     private(set) var tabs: [Tab] = []
     private(set) var selected: Tab?
+    /// 화면을 나눴을 때 고른 탭의 옆에 보이는 탭.
+    private(set) var beside: Tab?
+    private(set) var besideIsLeft = false
+    /// 왼쪽 화면이 차지하는 비율.
+    private(set) var splitRatio = 0.5
+    /// 지금 보이는 탭. 왼쪽부터다.
+    var panes: [Tab] {
+        guard let selected else { return [] }
+        guard let beside else { return [selected] }
+        return besideIsLeft ? [beside, selected] : [selected, beside]
+    }
     /// 방금 열렸다고 알릴 탭.
     private(set) var justOpened: Tab?
     let downloads: Downloads
@@ -20,7 +31,7 @@ final class TabStore {
     let extensions: Extensions
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
-    @ObservationIgnored let container = NSView()
+    @ObservationIgnored let container = PaneContainer()
     @ObservationIgnored var pickFiles = Dialogs.pickFiles
     /// 사용자가 오른쪽 클릭 메뉴에서 번역을 골랐다.
     @ObservationIgnored var translate: (String) -> Void = { _ in }
@@ -141,19 +152,59 @@ final class TabStore {
 
     func select(_ tab: Tab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
+        if tab === beside {
+            // 옆에 보이던 탭을 고르면 자리는 그대로 두고 고른 쪽만 바뀐다.
+            beside = selected
+            besideIsLeft.toggle()
+        }
         selected = tab
         tab.isUnseen = false
-        container.subviews = tabs.filter { $0 !== tab }.map(\.webView) + [tab.webView]
+        arrange()
         tab.wake()
         extensions.didSelect(tab)
         saveSoon()
+    }
+
+    // MARK: 화면 나누기
+
+    /// 고른 탭의 옆에 `tab`을 함께 보인다. 다른 탭을 고르면 고른 쪽만 바뀌고 옆은 그대로다.
+    func split(with tab: Tab, onLeft: Bool = false) {
+        guard selected != nil, tab !== selected, tabs.contains(where: { $0 === tab }) else { return }
+        beside = tab
+        besideIsLeft = onLeft
+        tab.isUnseen = false
+        arrange()
+        tab.wake()
+    }
+    func unsplit() {
+        beside = nil
+        arrange()
+    }
+    func resizeSplit(_ ratio: Double) {
+        splitRatio = min(max(ratio, 0.2), 0.8)
+        arrange()
+    }
+    private func arrange() {
+        let panes = panes
+        container.arrange(
+            behind: tabs.filter { tab in !panes.contains { $0 === tab } }.map(\.webView), panes: panes.map(\.webView), ratio: splitRatio
+        ) { [weak self] in self?.resizeSplit($0) }
     }
 
     /// 탭을 닫는다. 마지막 탭이면 빈 탭을 하나 연다.
     func close(_ tab: Tab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
         detach(tab)
-        if selected === tab { selectNeighbor(of: tab) }
+        if beside === tab { unsplit() }
+        if selected === tab {
+            // 나눠 보던 한쪽을 닫으면 남은 쪽을 크게 본다.
+            if let beside {
+                self.beside = nil
+                select(beside)
+            } else {
+                selectNeighbor(of: tab)
+            }
+        }
         saveSoon()
     }
 
@@ -165,7 +216,11 @@ final class TabStore {
         let new = attach(rules == nil ? configurations[tab.profile]! : givenConfiguration, tab.profile, rules ?? userRules, at: index)
         detach(tab)
         new.restore(saved)
-        if isSelected { select(new) } else { new.wake() }
+        if beside === tab { beside = new }
+        if isSelected { select(new) } else {
+            arrange()
+            new.wake()
+        }
         return new
     }
 
