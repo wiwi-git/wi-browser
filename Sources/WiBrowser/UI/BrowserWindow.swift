@@ -193,6 +193,17 @@ final class BrowserWindow: NSObject {
     @objc func toggleCaptions() {
         if store.captions.state == .off { store.captions.start() } else { store.captions.stop() }
     }
+    @objc func toggleFloatingVideo() {
+        Task {
+            switch await store.floatingVideo.toggle(store.selected) {
+            case .opened: Announcer.say("영상을 작은 창으로 띄웠습니다")
+            case .closed: Announcer.say("작은 창을 닫았습니다")
+            case .busy: break
+            case .noVideo: notice = Notice("작은 창으로 띄울 영상이 없습니다. 내 탭에서 영상을 재생한 뒤 다시 눌러 주세요.")
+            case .refused: notice = Notice("이 영상은 작은 창으로 띄우지 못했습니다.")
+            }
+        }
+    }
     @objc func placeCaptions() {
         // 다른 스페이스로 옮겼으면 그곳의 앱을 가리지 않게 숨긴다.
         let video = captionedFullscreen?.webView.window

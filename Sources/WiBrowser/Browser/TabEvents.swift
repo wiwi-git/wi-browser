@@ -92,6 +92,7 @@ extension TabEvents: WKNavigationDelegate {
         tab(webView)?.readerURL = nil
         if let store, tab(webView)?.rules.belongsToUser == true { webView.pageZoom = store.siteZoom.zoom(for: webView.url) }
         store?.readAloud.stop(for: webView)
+        if let tab = tab(webView) { store?.floatingVideo.didLeavePage(of: tab) }
     }
 
     func webView(

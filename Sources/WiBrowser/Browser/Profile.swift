@@ -35,6 +35,8 @@ enum Profile: String, Codable {
         configuration.websiteDataStore = dataStore(paths)
         configuration.applicationNameForUserAgent = Self.userAgentName
         configuration.preferences.isElementFullscreenEnabled = true
+        // AI의 탭이 화면에 창을 띄우지 않게 개인 탭에서만 켠다.
+        configuration.preferences.allowFloatingVideo(self == .personal)
         if self == .ai { configuration.preferences.inactiveSchedulingPolicy = .none }
         return configuration
     }

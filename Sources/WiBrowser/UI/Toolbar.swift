@@ -69,6 +69,10 @@ struct Toolbar: View {
             IconButton("speaker.wave.2", readingLabel, isEnabled: tab?.isBlank == false) { browser.readAloud() }
             IconButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", isEnabled: tab?.isBlank == false) { browser.describeScreen() }
             IconButton("captions.bubble", browser.store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)") { browser.toggleCaptions() }
+            // 늘 두면 버튼이 너무 많다. 소리가 나는 탭이나 작은 창이 떠 있을 때만 보인다.
+            if tab?.isPlayingSound == true && tab?.rules.belongsToUser == true || browser.store.floatingVideo.tab != nil {
+                IconButton("pip.enter", browser.store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)") { browser.toggleFloatingVideo() }
+            }
             IconButton("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }

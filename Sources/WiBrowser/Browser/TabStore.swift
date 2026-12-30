@@ -28,6 +28,7 @@ final class TabStore {
     let readAloud: ReadAloud
     let reader: Reader
     let captions: LiveCaptions
+    let floatingVideo = FloatingVideo()
     @ObservationIgnored let siteZoom: SiteZoom
     let extensions: Extensions
     let paths: AppPaths
@@ -72,6 +73,7 @@ final class TabStore {
         givenConfiguration.webExtensionController = personal.webExtensionController
         givenConfiguration.userContentController = WKUserContentController()
         givenConfiguration.preferences = personal.preferences.copy() as! WKPreferences
+        givenConfiguration.preferences.allowFloatingVideo(false)
         givenConfiguration.preferences.inactiveSchedulingPolicy = .none
         // 읽기 스크립트는 AI가 쓰는 탭에만 넣는다. 개인 탭에는 넣지 않는다.
         for configuration in [ai, givenConfiguration] {
