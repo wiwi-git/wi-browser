@@ -72,7 +72,7 @@ struct LibraryView: View {
             Button("모두 지우기", role: .destructive) { store.clearHistory() }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("되돌릴 수 없습니다. 사이트마다 기억한 확대 배율도 지웁니다. 북마크와 로그인 상태는 그대로 둡니다.")
+            Text("되돌릴 수 없습니다. 사이트마다 기억한 확대 배율과 닫은 탭 목록도 지웁니다. 북마크와 로그인 상태는 그대로 둡니다.")
         }
     }
 
@@ -120,7 +120,7 @@ struct LibraryView: View {
 
     private func remove(_ url: URL) {
         switch section {
-        case .history: store.history.remove(url)
+        case .history: store.forget(url)
         case .bookmarks: store.bookmarks.remove(url)
         }
     }

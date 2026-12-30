@@ -1,4 +1,27 @@
 import WebKit
+import WiProtocol
+
+/// 확장이 도는 자리. 서로의 탭과 설정을 알 수 없다.
+enum ExtensionSpace: CaseIterable {
+    case personal, ai
+    /// 사용자가 AI에게 넘긴 탭. 로그인은 개인 프로필의 것이지만 AI가 읽고 누르므로 광고 차단만 돈다.
+    case given
+
+    @MainActor
+    func storage(_ paths: AppPaths) -> WKWebExtensionController.Configuration {
+        if paths.isTest { return self == .personal ? paths.testStore.map { .init(identifier: $0) } ?? .nonPersistent() : .nonPersistent() }
+        let id = switch self {
+        case .personal: "0D4B5C52-7A0E-4A39-9C5B-5E1F3C7A9B10"
+        case .ai: "8F1E2D3C-4B5A-4968-8776-A5B4C3D2E1F0"
+        case .given: "3A7C9E15-62D8-4B0F-A1E4-D95B7F2C8036"
+        }
+        return .init(identifier: UUID(uuidString: id)!)
+    }
+}
+
+extension Tab {
+    var extensionSpace: ExtensionSpace { profile == .ai ? .ai : rules.belongsToUser ? .personal : .given }
+}
 
 /// 확장에게 보여 주는 탭. 같은 탭에는 늘 같은 것을 줘야 한다.
 @MainActor
@@ -36,16 +59,16 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     func close(for context: WKWebExtensionContext) async throws { if let tab { owner?.store?.close(tab) } }
 }
 
-/// 확장에게는 개인 탭과 AI 탭이 서로 다른 창으로 보인다. 다른 쪽의 탭은 알 수 없다.
+/// 확장에게는 자리마다 서로 다른 창으로 보인다. 다른 쪽의 탭은 알 수 없다.
 @MainActor
 final class ExtensionWindow: NSObject, WKWebExtensionWindow {
-    private let profile: Profile
+    private let space: ExtensionSpace
     weak var store: TabStore?
     private var handles: [Int: ExtensionTab] = [:]
 
-    init(_ profile: Profile) { self.profile = profile }
+    init(_ space: ExtensionSpace) { self.space = space }
 
-    var tabs: [Tab] { store?.tabs.filter { $0.profile == profile } ?? [] }
+    var tabs: [Tab] { store?.tabs.filter { $0.extensionSpace == space } ?? [] }
 
     func handle(_ tab: Tab) -> ExtensionTab {
         if let handle = handles[tab.id] { return handle }
@@ -57,7 +80,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] { tabs.map(handle) }
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
-        store?.selected.flatMap { $0.profile == profile ? handle($0) : nil }
+        store?.selected.flatMap { $0.extensionSpace == space ? handle($0) : nil }
     }
 }
 

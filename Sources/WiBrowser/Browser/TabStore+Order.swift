@@ -4,13 +4,19 @@ import Foundation
 extension TabStore {
     var pinned: [Tab] { tabs.filter { $0.isPinned && $0.rules.belongsToUser } }
     /// 고정하지도 묶지도 않은 내 탭.
-    var loose: [Tab] { tabs.filter { !$0.isPinned && $0.group == nil && $0.rules.belongsToUser } }
+    var loose: [Tab] { tabs.filter { !$0.isPinned && !isGrouped($0) && $0.rules.belongsToUser } }
+    private func isGrouped(_ tab: Tab) -> Bool { groups.contains { $0 === tab.group } }
     func tabs(in group: TabGroup) -> [Tab] { tabs.filter { $0.group === group && $0.rules.belongsToUser } }
 
-    /// 사이드바에 보이는 차례. 접은 묶음의 탭은 지금 보는 것만 남긴다.
+    /// 사이드바에 보일 묶음의 탭. 접었으면 지금 보는 것만 남긴다.
+    func shownTabs(in group: TabGroup) -> [Tab] {
+        tabs(in: group).filter { tab in !group.isCollapsed || panes.contains { $0 === tab } }
+    }
+
+    /// 사이드바에 보이는 차례.
     var ordered: [Tab] {
-        pinned + groups.flatMap { group in tabs(in: group).filter { !group.isCollapsed || $0 === selected } } + loose
-            + tabs.filter { !$0.rules.belongsToUser }.sorted { $0.sidebarOrder < $1.sidebarOrder }
+        pinned + groups.flatMap(shownTabs) + loose
+            + tabs.filter { !$0.rules.belongsToUser }.sorted { $0.rules.order < $1.rules.order }
     }
 
     /// 띄어 쓴 낱말이 제목이나 주소에 모두 든 탭.

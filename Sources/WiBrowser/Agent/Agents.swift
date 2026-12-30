@@ -9,6 +9,9 @@ final class Agents {
     @ObservationIgnored let log: ActivityLog
     var approvals: Approvals { gate.approvals }
     private(set) var sessions: [Session] = []
+    @ObservationIgnored let userFocus = UserFocus()
+    /// 넘긴 탭이 다른 사이트로 가려다 막혔다.
+    @ObservationIgnored var didStayOnSite: (Session, _ host: String) -> Void = { _, _ in }
     /// 검증용: AI가 연 탭을 바로 앞에 보인다.
     @ObservationIgnored var followsAI = false
 
@@ -27,7 +30,9 @@ final class Agents {
         session.handover = nil
         session.cancelRunning?()
         approvals.cancel(session)
-        for tab in tabs(of: session) where tab.isGiven { store.reopen(tab, rules: nil) }
+        for tab in tabs(of: session) where tab.rules.isUsersTab { store.returnToUser(tab) }
+        // 넘긴 탭 없이 남은 창도 사용자의 로그인을 쓴다.
+        store.close(tabs(of: session).filter(\.isGiven), remembers: false)
         dropFinishedSessions()
     }
 
@@ -52,7 +57,7 @@ final class Agents {
 
     /// 개인 프로필로 연 보통 웹페이지만 넘길 수 있다.
     func canGive(_ tab: Tab) -> Bool {
-        tab.rules.belongsToUser && tab.profile == .personal && !tab.usesExtensionConfiguration && !tab.page.isUnsafe && tab.loadError == nil
+        store.tabs.contains { $0 === tab } && tab.rules.belongsToUser && tab.profile == .personal && !tab.usesExtensionConfiguration && !tab.page.isUnsafe && tab.loadError == nil
             && tab.url?.recordable?.host()?.isEmpty == false && gate.permissions.level(tab.url?.host() ?? "") != .block
     }
 
@@ -61,20 +66,48 @@ final class Agents {
     func give(_ tab: Tab, to session: Session) -> Tab? {
         guard session.connected, canGive(tab), let host = tab.url?.host() else { return nil }
         let site = SitePermissions.normalize(host)
-        let given = store.reopen(tab, rules: AITabRules(session: session, agents: self, givenSite: site))
+        // 전에 그 사이트의 조작을 거절했어도 이번에 넘기며 허락한 것이 앞선다.
+        gate.forgetRefusal(of: site, for: session)
+        let given = store.lend(tab, rules: AITabRules(session: session, agents: self, loan: .init(site: site)))
         // 하던 일의 탭을 바꾸면 AI가 번호를 엉뚱한 페이지에 쓴다. 쓰던 탭이 없을 때만 고른다.
         if session.currentTab == nil { session.currentTab = given }
         session.tell("사용자가 탭 \(given.id)(\(site))을 넘겨줬습니다. tab에 \(given.id)를 주고 snapshot부터 하세요. 사용자의 로그인이 담긴 탭이라 이 사이트 안에서만 이동할 수 있습니다.")
         return given
     }
 
+    /// 사용자가 되찾는다. 넘긴 탭과 고른 탭은 돌아오고, 그 탭이 띄운 다른 창은 닫는다.
     @discardableResult
     func takeBack(_ tab: Tab) -> Tab {
-        guard let session = tab.owner, tab.isGiven else { return tab }
-        // 그 탭에서 하던 일이 되찾은 뒤까지 이어지지 않게 한다.
-        if session.currentTab === tab, session.cancelRunning != nil { pause(session, "사용자가 탭을 되찾음") }
+        guard let session = tab.owner, let loan = tab.ai?.loan else { return tab }
+        // 하던 일이 되찾은 뒤까지 이어지지 않게 한다. 사용자에게 부탁하고 기다리는 중이면 그대로 답을 기다린다.
+        if session.currentTab?.ai?.loan === loan, session.cancelRunning != nil, session.handover == nil {
+            pause(session, "사용자가 탭을 되찾음")
+        }
+        let original = tabs(of: session).first { $0.ai?.loan === loan && $0.rules.isUsersTab }
+        // 띄운 창에서 되찾았으면 그 창도 함께 돌아온다.
+        let returning = original.map { $0 === tab ? [tab] : [tab, $0] } ?? [tab]
+        let returned = returning.map {
+            session.tell("탭 \($0.id)은 사용자에게 돌아갔습니다.")
+            return store.returnToUser($0)
+        }
+        return returned[0]
+    }
+
+    /// AI나 페이지가 닫는다. 사용자가 보던 탭은 닫지 않고 돌려준다. 사용자가 되찾은 것이 아니므로 AI를 멈추지 않는다.
+    func closeForAI(_ tab: Tab) {
+        guard tab.rules.isUsersTab, let session = tab.owner else { return store.close(tab, remembers: false) }
         session.tell("탭 \(tab.id)은 사용자에게 돌아갔습니다.")
-        return store.reopen(tab, rules: nil)
+        store.returnToUser(tab)
+    }
+
+    /// 사용자가 이 AI의 탭을 모두 닫는다. 넘긴 탭은 되찾는다.
+    func closeAll(of session: Session) {
+        for tab in tabs(of: session) where tab.rules.isUsersTab { takeBack(tab) }
+        store.close(tabs(of: session))
+    }
+
+    func closePopups(of loan: AITabRules.Loan) {
+        store.close(store.tabs.filter { $0.ai?.loan === loan && $0.ai?.isPopup == true }, remembers: false)
     }
 
     func setPermission(_ host: String, _ level: SitePermissions.Level?) {

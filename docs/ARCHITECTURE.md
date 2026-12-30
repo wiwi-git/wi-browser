@@ -27,7 +27,11 @@ WiBrowser.app
 |---|---|
 | AI 도구 | `WiProtocol/ToolCatalog`에 규격, `Agent/Tools/`에 파일, `ToolRegistry`에 한 줄. [MCP_TOOLS.md](MCP_TOOLS.md)도 고친다 |
 | 웹페이지가 요청하는 새로운 일 | `TabRules`에 항목 하나. 사용자 탭과 AI 탭이 각각 답한다 |
-| 방문 기록, 북마크 | `Browser`에 저장, `UI`에 화면 |
+| 방문 기록, 북마크 | `Browser`에 저장, `UI`에 화면. 다른 브라우저의 북마크는 `Browser/BookmarkImport` |
+| 탭 고정, 묶음, 찾기, 다시 열기 | `Browser/TabStore+Order`(차례와 찾기), `Browser/TabGroup`, `Browser/ClosedTabs`, `Browser/TabArchive`(저장), 화면은 `UI/Sidebar`와 `UI/TabFinder` |
+| 화면 나누기 | `Browser/TabStore`(무엇을 옆에 볼지), `Browser/PaneContainer`(너비와 막대), 누른 쪽 고르기는 `UI/BrowserWindow`, 새 탭과 오류 화면은 `UI/BrowserView` |
+| 탭 넘기기 | `Agent/Agents`(넘기기, 되찾기, 닫기), `Agent/AITabRules`(`Loan`: 갈 수 있는 사이트), `Browser/TabStore`(웹뷰 바꾸기) |
+| 영상 작은 창 | `Browser/FloatingVideo` |
 | 확장 프로그램 | 실행은 WebKit이 맡고 관리는 `Browser/Extensions`. 광고 차단은 그 안의 `AdBlock`(직접 적은 목록), `FilterList`(목록 내려받기. 목록을 더하려면 `FilterSource`에 하나), `FilterRules`(규칙으로 바꾸기), `AdBlockUpdater`(갱신). [ADR 0005](adr/0005-web-extensions.md) |
 | 새 탭 화면, 버튼 힌트 | `UI/NewTabPage`, `UI/Hints`. 창 안의 새 버튼에는 `hint(_:)`를, 따로 뜨는 창에서는 `help(_:)`를 단다 |
 | 번역 | `Browser/Translator`(패널의 웹뷰와 주소), 고른 글은 `Page/UserMenuWebView`, 화면은 `UI/TranslatorPanel` |
@@ -92,10 +96,13 @@ closed shadow DOM은 월드 설정으로 읽는다([ADR 0003](adr/0003-closed-sh
 |---|---|---|
 | 개인 | 사용자가 여는 탭 | 넣지 않음. AI 도구가 읽을 방법이 없다 |
 | AI | AI가 여는 탭, 사용자가 ⇧⌘N로 여는 탭 | 넣음 |
+| 개인(넘긴 탭) | 사용자가 AI에게 넘긴 탭과 그 탭이 띄운 창 | 넣음. 되찾으면 스크립트 없는 웹뷰로 바꾼다 |
+
+확장은 이 셋을 서로 다른 자리(`ExtensionSpace`)로 본다. 사용자가 추가한 확장은 첫 번째에서만, 광고 차단은 셋 모두에서 돈다.
 
 AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘N로 연 탭에서 직접 로그인한다. 쿠키는 공유되지만 그 탭 자체는 AI에게 보이지 않는다.
 
-사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐과 확인받은 권한은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에, 끈 목록은 `extensions-lists-off.json`에 둔다. 보안 업데이트를 마지막으로 확인한 결과는 `security-updates.json`에, 소리로 읽는 빠르기는 `read-aloud.json`에, 크게 보기의 크기와 색은 `reader.json`에, 화면 설명을 허락했는지는 `screen-describer.json`에, 자막의 말과 크기는 `captions.json`에, 사이트별 확대는 `site-zoom.json`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
+사용자의 탭(AI에게 넘긴 탭 포함, 그 탭이 띄운 창 제외)과 묶음만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐과 확인받은 권한은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에, 끈 목록은 `extensions-lists-off.json`에 둔다. 보안 업데이트를 마지막으로 확인한 결과는 `security-updates.json`에, 소리로 읽는 빠르기는 `read-aloud.json`에, 크게 보기의 크기와 색은 `reader.json`에, 화면 설명을 허락했는지는 `screen-describer.json`에, 자막의 말과 크기는 `captions.json`에, 사이트별 확대는 `site-zoom.json`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
 
 ## 테스트용 실행
 `WI_BROWSER_TEST_DIR`을 주면 소켓, 탭, 권한, 방문 기록, 북마크, AI 작업 기록, 다운로드, 확장을 그 폴더에 두고 쿠키는 메모리에만 둔다. 광고 목록은 자동으로 받지 않는다(Xcode에서 실행할 때도 그렇다). 재실행을 시험할 때만 `WI_BROWSER_TEST_STORE`에 UUID를 줘 별도 저장소를 쓴다.
@@ -106,4 +113,6 @@ AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘N로 연 탭
 - 숨은 웹뷰는 멈출 수 있다. 그래서 AI 탭을 숨기지 않고 **현재 탭 뒤에 겹쳐 두고**, `inactiveSchedulingPolicy = .none`을 쓴다. 뒤 탭에 사용자의 마우스 움직임이 전달되는지는 확인하지 않았다.
 - 창이 다른 창에 완전히 가려지면 WebKit이 화면을 그리지 않는다. 입력과 읽기는 되지만 창 캡처는 비어 보인다.
 - 막힌 포트(예: 9번)로 가면 WebKit이 오류 없이 빈 페이지를 보여준다.
+- 영상 작은 창을 켜는 설정과 프레임 목록(`_frames:`)은 WebKit의 비공개 이름이다. 없으면 켜지 않거나 맨 위 프레임에서만 찾는다. 창이 뜨거나 닫힌 뒤 1초 안의 요청은 맥이 버리므로 기다렸다가 보낸다.
+- 웹뷰의 설정은 만든 뒤에 바꿀 수 없다. 탭의 주인이 바뀌면 새 웹뷰를 만들고 `interactionState`를 옮긴다. 이때 WebKit이 양식을 다시 보내려 하므로 `TabEvents`가 막는다.
 - 앱을 끄면 소켓과 하위 프로세스가 모두 사라져야 한다.

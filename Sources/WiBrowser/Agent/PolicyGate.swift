@@ -135,6 +135,8 @@ final class PolicyGate {
         return (["누를 곳: \(name(first))"] + first.fields.map { oneLine($0, 120) }).joined(separator: "\n")
     }
 
+    func forgetRefusal(of site: String, for session: Session) { session.refusedSites.remove(site) }
+
     /// 주소를 여는 것만으로 실행되는 동작을 묻는다.
     func checkNavigate(_ session: Session, _ url: URL) async throws {
         try checkRead(url.host() ?? "")

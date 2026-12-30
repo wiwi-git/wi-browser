@@ -3,8 +3,13 @@ import WebKit
 /// AI가 쓰는 탭. 창을 띄우지 않고 막거나, 사용자의 승인을 받는다. 처리한 일은 다음 도구 결과에 싣는다.
 final class AITabRules: TabRules {
     let session: Session
-    /// 사용자가 넘겨준 탭이면 그 사이트. 내 로그인 상태가 담긴 탭이라 AI는 이 사이트 안에서만 움직인다.
-    let givenSite: String?
+    /// 사용자가 넘겨준 일 하나. 넘긴 탭과 그 탭이 띄운 창이 함께 갖는다.
+    final class Loan {
+        /// 내 로그인 상태가 담긴 탭이라 AI는 이 사이트 안에서만 움직인다.
+        let site: String
+        init(site: String) { self.site = site }
+    }
+    let loan: Loan?
     /// 사용자가 넘겨준 탭이 띄운 창. 사용자가 보던 탭은 아니다.
     let isPopup: Bool
     private weak var agents: Agents?
@@ -22,30 +27,35 @@ final class AITabRules: TabRules {
     /// 승인이나 서버의 응답을 기다리는 다운로드의 수. 탭을 닫으면 함께 사라진다.
     var waitingDownloads: Int { askingDownloads + startingDownloads + allowedDownloads.count { Date.now.timeIntervalSince($0) < 5 } }
 
-    init(session: Session, agents: Agents, givenSite: String? = nil, isPopup: Bool = false) {
+    init(session: Session, agents: Agents, loan: Loan? = nil, isPopup: Bool = false) {
         self.session = session
-        self.givenSite = givenSite
+        self.loan = loan
         self.isPopup = isPopup
         self.agents = agents
     }
 
     let belongsToUser = false
+    var isUsersTab: Bool { loan != nil && !isPopup }
+    var order: Int { session.id }
     let usesCertificateExceptions = false
     let opensLinksInNewTab = false
     let allowsExtensionPages = false
     let mediaPermission = WKPermissionDecision.deny
 
-    /// 넘겨받은 사이트와 그 하위 도메인인지. 넘겨받은 탭이 아니면 어디든 갈 수 있다.
+    /// 넘겨받은 사이트인지. 넘겨받은 탭이 아니면 어디든 갈 수 있다.
+    /// 하위 도메인은 메일이나 결제, 또는 남의 사이트일 수 있어 다른 사이트로 본다. 앞의 www만 같은 것으로 친다.
     func staysOnSite(_ url: URL) -> Bool {
-        guard let givenSite, let host = url.host(), !host.isEmpty else { return true }
-        let new = SitePermissions.normalize(host)
-        return new == givenSite || new.hasSuffix("." + givenSite)
+        guard let loan, let host = url.host(), !host.isEmpty else { return true }
+        func bare(_ host: String) -> Substring { host.hasPrefix("www.") ? host.dropFirst(4) : host[...] }
+        return bare(SitePermissions.normalize(host)) == bare(loan.site)
     }
 
     func allows(_ url: URL, isPage: Bool) -> Bool {
         let host = url.host() ?? ""
         if isPage, !staysOnSite(url) {
-            notices.append("사용자가 넘겨준 탭이라 \(givenSite ?? "") 밖으로 나가지 않았습니다: \(host). 다른 사이트는 navigate의 new_tab으로 여세요.")
+            // 뒤로 가기로도 오므로 사용자가 전에 본 사이트의 이름은 적지 않는다.
+            notices.append("사용자가 넘겨준 탭이라 \(loan?.site ?? "") 밖으로 나가지 않았습니다. 다른 사이트는 navigate의 new_tab으로 여세요.")
+            agents?.didStayOnSite(session, host)
             return false
         }
         guard agents?.gate.permissions.level(host) == .block else { return true }
@@ -117,13 +127,16 @@ final class AITabRules: TabRules {
 
     func rulesForPopup() -> any TabRules {
         guard let agents else { return self }
-        return AITabRules(session: session, agents: agents, givenSite: givenSite, isPopup: givenSite != nil)
+        return AITabRules(session: session, agents: agents, loan: loan, isPopup: loan != nil)
     }
     func didOpen(popup: Tab, from opener: Tab) { session.currentTab = popup }
     func didClose(_ tab: Tab) {
         if session.currentTab === tab { session.currentTab = nil }
+        // 넘긴 탭이 끝나면 그 로그인을 쓰던 창도 AI에게 남기지 않는다.
+        if isUsersTab, let loan { agents?.closePopups(of: loan) }
         agents?.dropFinishedSessions()
     }
+    func pageDidClose(_ tab: Tab) { agents?.closeForAI(tab) }
 
     func cursor(in webView: WKWebView) -> AICursor {
         if let cursor { return cursor }
@@ -139,8 +152,6 @@ extension Tab {
     /// AI가 쓰는 탭이면 그 규칙. 사용자의 탭은 nil이고 AI가 볼 수 없다.
     var ai: AITabRules? { rules as? AITabRules }
     var owner: Session? { ai?.session }
-    /// AI의 탭은 연결한 차례로 묶는다.
-    var sidebarOrder: Int { owner?.id ?? 0 }
-    /// 사용자가 AI에게 넘겨준 탭.
-    var isGiven: Bool { ai?.givenSite != nil }
+    /// 사용자가 AI에게 넘겨준 탭이나, 그 탭이 띄운 창.
+    var isGiven: Bool { ai?.loan != nil }
 }

@@ -8,6 +8,8 @@ final class UserTabRules: TabRules {
     init(store: TabStore) { self.store = store }
 
     let belongsToUser = true
+    let isUsersTab = true
+    let order = 0
     let usesCertificateExceptions = true
     let opensLinksInNewTab = true
     let allowsExtensionPages = true
@@ -51,6 +53,8 @@ final class UserTabRules: TabRules {
         if store?.selected === opener { store?.select(popup) }
     }
     func didClose(_ tab: Tab) {}
+    /// 로그인 창처럼 페이지가 닫은 것은 다시 열 목록에 넣지 않는다.
+    func pageDidClose(_ tab: Tab) { store?.close(tab, remembers: false) }
 
     /// 어느 탭이 묻는지 보이게 그 탭을 앞에 둔다.
     private func show(_ tab: Tab) -> NSWindow? {

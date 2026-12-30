@@ -51,6 +51,7 @@ enum MainMenu {
             own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
             own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
             own("화면 나누기/끝내기", #selector(BrowserWindow.toggleSplit), "\\"),
+            own("나눈 화면의 다른 쪽으로", #selector(BrowserWindow.switchSide), "\\", shift: true),
             own("본문 크게 보기", #selector(BrowserWindow.toggleReader), "b", shift: true),
             own("본문 소리로 읽기/멈추기", #selector(BrowserWindow.readAloud), "r", shift: true),
             own("읽기 끝내기", #selector(BrowserWindow.stopReading)),
@@ -71,6 +72,8 @@ enum MainMenu {
             Item(title: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"),
             own("열린 탭 찾기…", #selector(BrowserWindow.findTab), "f", shift: true),
             own("탭 고정/풀기", #selector(BrowserWindow.togglePin), "p", shift: true),
+            own("새 묶음에 넣기…", #selector(BrowserWindow.groupTab)),
+            own("묶음에서 빼기", #selector(BrowserWindow.ungroupTab)),
             own("다음 탭", #selector(BrowserWindow.nextTab), "]", shift: true),
             own("이전 탭", #selector(BrowserWindow.previousTab), "[", shift: true),
         ])

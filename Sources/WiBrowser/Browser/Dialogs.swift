@@ -19,13 +19,16 @@ enum Dialogs {
         alert.messageText = "\(host)의 메시지"
         alert.informativeText = String(text.prefix(2000))
         buttons.forEach { alert.addButton(withTitle: $0) }
+        let field = input.map { addField($0, to: alert) }
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn ? field?.stringValue ?? "" : nil
+    }
+
+    private static func addField(_ text: String, to alert: NSAlert) -> NSTextField {
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        if let input {
-            field.stringValue = input
-            alert.accessoryView = field
-            alert.window.initialFirstResponder = field
-        }
-        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn ? field.stringValue : nil
+        field.stringValue = text
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        return field
     }
 
     /// 되돌리기 어렵거나 조심할 일을 하기 전에 묻는다.
@@ -44,10 +47,7 @@ enum Dialogs {
         alert.messageText = title
         alert.addButton(withTitle: button)
         alert.addButton(withTitle: "취소")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.stringValue = current
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
+        let field = addField(current, to: alert)
         guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : String(name.prefix(60))

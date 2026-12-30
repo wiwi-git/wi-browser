@@ -19,18 +19,23 @@ private extension URL {
 
 extension TabEvents: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let tab = tab(webView), let url = action.request.url,
-            tab.rules.allows(url, isPage: action.targetFrame?.isMainFrame != false)
-        else { return .cancel }
+        let isPage = action.targetFrame?.isMainFrame != false
+        guard let tab = tab(webView), let url = action.request.url, tab.rules.allows(url, isPage: isPage) else { return .cancel }
         let isRepeat = [.reload, .backForward, .formResubmitted].contains(action.navigationType)
-        if isRepeat, action.request.httpMethod == "POST", !tab.rules.allowsResubmission() { return .cancel }
+        let isForm = action.request.httpMethod == "POST", isRestoring = tab.isRestoring
+        if isPage, action.targetFrame != nil { (tab.isRestoring, tab.nextIsFormResult) = (false, isForm) }
+        if isRestoring, isForm {
+            if isPage { tab.refuseResending(url) }
+            return .cancel
+        }
+        if isRepeat, isForm, !tab.rules.allowsResubmission() { return .cancel }
         if action.shouldPerformDownload {
             // 페이지가 만든 파일은 서버에 요청하지 않고, 주소에 이름도 없다. 이름을 아는 `Downloads`에서 묻는다.
             if url.isMadeByPage { return .download }
             return await tab.rules.allowsDownload(url.lastPathComponent, from: url.host() ?? "") ? .download : .cancel
         }
         let clicked = action.navigationType == .linkActivated
-        if tab.usesExtensionConfiguration, action.targetFrame?.isMainFrame != false, url.recordable != nil {
+        if tab.usesExtensionConfiguration, isPage, url.recordable != nil {
             // 확장의 페이지를 연 웹뷰로는 웹 주소를 열 수 없다.
             store?.open(url, select: true)
             return .cancel
@@ -89,6 +94,7 @@ extension TabEvents: WKNavigationDelegate {
         tab(webView)?.awaitsResponse = false
         tab(webView)?.page.didChangeDocument()
         tab(webView)?.isBlank = false
+        if let tab = tab(webView) { tab.isFormResult = tab.nextIsFormResult }
         tab(webView)?.readerURL = nil
         if let store, tab(webView)?.rules.belongsToUser == true { webView.pageZoom = store.siteZoom.zoom(for: webView.url) }
         store?.readAloud.stop(for: webView)
@@ -164,7 +170,7 @@ extension TabEvents: WKUIDelegate {
     func webViewDidShowSafeBrowsingWarning(_ webView: WKWebView) { tab(webView)?.page.markUnsafe() }
 
     func webViewDidClose(_ webView: WKWebView) {
-        if let tab = tab(webView) { store?.close(tab) }
+        if let tab = tab(webView) { tab.rules.pageDidClose(tab) }
     }
 
     func webView(

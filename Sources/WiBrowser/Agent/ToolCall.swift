@@ -15,7 +15,7 @@ struct ToolCall {
     /// 지정한 탭. 생략하면 마지막으로 쓴 탭이다.
     func tab() throws -> Tab {
         guard let id = arguments.integer("tab") else {
-            guard let tab = session.currentTab else { throw ToolError("no_tab", "열린 탭이 없습니다. navigate로 시작하세요.") }
+            guard let tab = session.currentTab, tab.owner === session else { throw ToolError("no_tab", "열린 탭이 없습니다. navigate로 시작하세요.") }
             return tab
         }
         guard let tab = store.tabs.first(where: { $0.id == id && $0.owner === session }) else {
@@ -90,13 +90,8 @@ struct ToolCall {
 
     /// 사용자가 쓰던 입력 위치를 지키면서 조작한다.
     func perform(on tab: Tab, _ action: () async throws -> Void) async throws {
-        let window = tab.webView.window
-        let responder = window?.firstResponder
-        defer {
-            if store.selected !== tab, let responder, window?.firstResponder === tab.webView {
-                window?.makeFirstResponder(responder)
-            }
-        }
+        agents.userFocus.lend(in: tab.webView.window)
+        defer { agents.userFocus.giveBack(from: tab.webView, isWatched: store.selected === tab) }
         try Task.checkCancellation()
         try await action()
         try await Task.sleep(for: .milliseconds(100))

@@ -23,15 +23,13 @@ struct Sidebar: View {
                     if !store.pinned.isEmpty { Divider().padding(.horizontal, 8).padding(.vertical, 3) }
                     ForEach(store.groups.filter { !store.tabs(in: $0).isEmpty }) { group in
                         GroupHeader(group: group, browser: browser)
-                        rows(store.tabs(in: group).filter { !group.isCollapsed || $0 === store.selected }).padding(.leading, 14)
+                        rows(store.shownTabs(in: group)).padding(.leading, 14)
                     }
                     rows(store.loose)
                     ForEach(aiGroups, id: \.id) { group in
                         header(group.session.label) {
-                            Button("모두 닫기", systemImage: "xmark") {
-                                // 내가 보던 탭은 닫지 않고 되찾는다.
-                                for tab in group.tabs { if tab.isGiven { browser.takeBack(tab) } else { store.close(tab) } }
-                            }.hint("이 AI의 탭 모두 닫기")
+                            Button("모두 닫기", systemImage: "xmark") { browser.agents.closeAll(of: group.session) }
+                                .hint("이 AI의 탭 모두 닫기 (내가 넘긴 탭은 되찾음)")
                         }.padding(.top, 10)
                         rows(group.tabs)
                     }
@@ -83,7 +81,7 @@ private struct GroupHeader: View {
         .contextMenu {
             Button("이름 바꾸기…") { Task { await browser.rename(group) } }
             Button("묶음 풀기") { store.ungroup(group) }
-            Button("묶음의 탭 모두 닫기") { store.tabs(in: group).forEach(store.close) }
+            Button("묶음의 탭 모두 닫기") { store.close(store.tabs(in: group)) }
         }
     }
 }
@@ -149,7 +147,7 @@ private struct TabRow: View {
             if tab === store.beside {
                 Button("화면 나누기 끝내기") { store.unsplit() }
             } else if tab !== store.selected {
-                Button("옆에 나란히 보기") { store.split(with: tab, onLeft: tab.owner == nil && store.selected?.owner != nil) }
+                Button("옆에 나란히 보기") { browser.showBeside(tab) }
             }
             if tab.rules.belongsToUser {
                 Divider()

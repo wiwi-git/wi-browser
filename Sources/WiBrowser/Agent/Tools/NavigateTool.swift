@@ -21,7 +21,7 @@ enum NavigateTool: Tool {
         }
         let tab = try call.tab()
         if tab.ai?.staysOnSite(url) == false {
-            throw ToolError("other_site", "탭 \(tab.id)은 사용자가 넘겨준 탭이라 \(tab.ai?.givenSite ?? "") 안에서만 이동할 수 있습니다. 다른 사이트는 new_tab으로 여세요.")
+            throw ToolError("other_site", "탭 \(tab.id)은 사용자가 넘겨준 탭이라 \(tab.ai?.loan?.site ?? "") 안에서만 이동할 수 있습니다. 다른 사이트는 new_tab으로 여세요.")
         }
         try await call.load(in: tab, timeout: 10) { tab.webView.load(URLRequest(url: url)) }
         return tab

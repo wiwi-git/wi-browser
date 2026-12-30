@@ -17,6 +17,10 @@ enum GoTool: Tool {
         guard let url = action == "reload" ? tab.shownURL : item?.url else {
             throw ToolError("no_history", "그쪽으로 갈 페이지가 없습니다. navigate를 쓰세요.")
         }
+        if tab.ai?.staysOnSite(url) == false {
+            // 사용자가 전에 본 사이트일 수 있어 이름은 알리지 않는다.
+            throw ToolError("other_site", "사용자가 넘겨준 탭이라 다른 사이트로는 갈 수 없습니다. 다른 사이트는 navigate의 new_tab으로 여세요.")
+        }
         try await call.gate.checkNavigate(call.session, url)
         try Task.checkCancellation()
         // 페이지가 주소만 바꾼 기록은 문서가 그대로라 오래 기다리지 않는다.

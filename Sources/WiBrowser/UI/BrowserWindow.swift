@@ -78,6 +78,7 @@ final class BrowserWindow: NSObject {
         measure()
         translator.openElsewhere = { [weak self] in self?.store.open($0, select: true) }
         store.translate = { [weak self] in self?.translate($0) }
+        agents.didStayOnSite = { [weak self] in self?.explainStaying($0, $1) }
         watchUserInput()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(placeCaptions), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -153,7 +154,8 @@ final class BrowserWindow: NSObject {
         }
         let isSure = await confirm(
             "이 탭을 \(session.label)에게 넘길까요?",
-            "\(host)에 로그인되어 있으면 AI도 그 화면을 읽고 조작할 수 있습니다. 결제나 삭제 같은 위험한 일은 그대로 먼저 묻습니다.\n\nAI는 이 사이트 밖으로 나가지 못합니다. 페이지를 다시 열기 때문에 쓰던 글이 사라질 수 있습니다.",
+            "\(host)에 로그인되어 있으면 AI도 그 화면을 읽고 조작할 수 있습니다. 결제나 삭제 같은 위험한 일은 그대로 먼저 묻습니다.\n\nAI는 \(host) 밖으로 나가지 못합니다. 페이지를 다시 열기 때문에 쓰던 글이 사라지거나, 사이트에 따라 로그인이 풀릴 수 있습니다."
+                + (tab.isFormResult ? "\n\n지금 화면은 양식을 보낸 결과라, 넘기면 다시 볼 수 없습니다." : ""),
             "넘기기")
         // 묻는 동안 다른 사이트로 옮겨 갔으면 허락한 것과 다르다.
         guard isSure else { return }
@@ -161,6 +163,11 @@ final class BrowserWindow: NSObject {
             return notice = Notice("그사이 페이지나 연결이 바뀌어 넘기지 않았습니다.")
         }
         Announcer.say("\(session.label)에게 넘겼습니다")
+    }
+    /// 보고 있는 탭이 움직이지 않은 이유와 할 일을 알린다.
+    private func explainStaying(_ session: Session, _ host: String) {
+        guard let tab = store.selected, tab.isGiven, tab.owner === session else { return }
+        notice = Notice("\(session.label)에게 넘긴 탭이라 \(host)(으)로 가지 않았습니다. 직접 가려면 주소창의 ‘되찾기’를 누르세요.")
     }
     func takeBack(_ tab: Tab) {
         agents.takeBack(tab)
@@ -173,7 +180,7 @@ final class BrowserWindow: NSObject {
     @objc func closeTab() {
         guard let tab = store.selected else { return }
         // 고정한 탭은 실수로 닫지 않게 한다.
-        if tab.isPinned, tab.rules.belongsToUser { return notice = Notice("고정한 탭입니다. 닫으려면 사이드바의 탭을 오른쪽 클릭하세요.") }
+        if tab.isPinned, tab.rules.isUsersTab { return notice = Notice("고정한 탭입니다. 닫으려면 사이드바의 탭을 오른쪽 클릭하세요.") }
         store.close(tab)
     }
     @objc func reopenTab() {
@@ -185,8 +192,20 @@ final class BrowserWindow: NSObject {
         store.pin(tab, !tab.isPinned)
         Announcer.say(tab.isPinned ? "탭을 고정했습니다" : "고정을 풀었습니다")
     }
+    @objc func groupTab() {
+        guard let tab = store.selected, tab.rules.belongsToUser else { return notice = Notice("내 탭만 묶을 수 있습니다.") }
+        Task { await newGroup(with: tab) }
+    }
+    @objc func ungroupTab() {
+        guard let tab = store.selected, tab.group != nil else { return notice = Notice("묶음에 든 탭이 아닙니다.") }
+        store.move(tab, to: nil)
+        Announcer.say("묶음에서 뺐습니다")
+    }
     func newGroup(with tab: Tab) async {
-        if let name = await askName("새 탭 묶음의 이름", "") { store.group(tab, named: name) }
+        guard let name = await askName("새 탭 묶음의 이름", "") else { return }
+        // 묻는 동안 페이지가 탭을 닫았을 수 있다.
+        guard store.tabs.contains(where: { $0 === tab }) else { return notice = Notice("그사이 탭이 닫혀 묶지 않았습니다.") }
+        store.group(tab, named: name)
     }
     func rename(_ group: TabGroup) async {
         if let name = await askName("탭 묶음의 이름", group.name) { store.rename(group, name) }
@@ -314,6 +333,7 @@ final class BrowserWindow: NSObject {
                 guard let self else { return false }
                 if event.type != .keyUp { self.hints.hide() }
                 if self.isExtraClick(event) { return true }
+                if event.type == .keyDown { self.agents.userFocus.reclaim(in: self.window, unless: self.page) }
                 self.chooseSide(event)
                 self.noticeUser(event)
                 return false
@@ -329,19 +349,33 @@ final class BrowserWindow: NSObject {
 
     /// 나눠 보는 옆 화면을 누르면 그쪽을 고른다. 주소창과 단축키가 그쪽에 쓰인다.
     private func chooseSide(_ event: NSEvent) {
-        guard event.type == .leftMouseDown || event.type == .rightMouseDown, event.window === window, let beside = store.beside,
-            suggestions.items.isEmpty, beside.webView.superview === store.container
-        else { return }
-        let point = store.container.convert(event.locationInWindow, from: nil)
-        guard beside.webView.frame.contains(point) else { return }
-        let hit = window.contentView?.superview?.hitTest(event.locationInWindow)
-        // 웹페이지 위에 뜬 자막이나 승인 막대를 누른 것은 빼고 본다.
-        if hit?.isDescendant(of: beside.webView) == true || beside.isBlank || beside.loadError != nil || beside.page.isUnsafe {
-            store.select(beside)
+        // 새 탭이나 오류처럼 앱이 덮은 화면은 `PaneCovers`가 고른다.
+        if let beside = store.beside, target(of: event)?.isDescendant(of: beside.webView) == true { store.select(beside) }
+    }
+
+    /// 이 입력을 받을 뷰. 메뉴의 단축키는 뺀다.
+    private func target(of event: NSEvent) -> NSView? {
+        guard event.window === window else { return nil }
+        return switch event.type {
+        case .leftMouseDown, .rightMouseDown: window.contentView?.superview?.hitTest(event.locationInWindow)
+        case .keyDown: event.modifierFlags.contains(.command) ? nil : window.firstResponder as? NSView
+        default: nil
         }
     }
 
-    /// 옆에 보일 탭을 골라 나누거나, 나눈 것을 끝낸다. 내 탭은 왼쪽에, AI의 탭은 오른쪽에 둔다.
+    /// `tab`을 옆에 보인다. 내 탭은 왼쪽에, AI의 탭은 오른쪽에 둔다.
+    func showBeside(_ tab: Tab) {
+        store.split(with: tab, onLeft: tab.owner == nil && store.selected?.owner != nil)
+    }
+
+    /// 나눠 보는 다른 쪽을 고른다.
+    @objc func switchSide() {
+        guard let beside = store.beside else { return notice = Notice("화면을 나눴을 때만 쓸 수 있습니다.") }
+        store.select(beside)
+        Announcer.say(beside.label)
+    }
+
+    /// 옆에 보일 탭을 골라 나누거나, 나눈 것을 끝낸다.
     @objc func toggleSplit() {
         if store.beside != nil {
             store.unsplit()
@@ -349,32 +383,34 @@ final class BrowserWindow: NSObject {
         }
         guard let selected = store.selected else { return }
         if selected.owner != nil {
-            let mine = store.tabs.last { $0.owner == nil } ?? store.open(nil, select: false)
-            store.split(with: mine, onLeft: true)
+            showBeside(store.tabs.last { $0.owner == nil } ?? store.open(nil, select: false))
         } else {
             let working = agents.sessions.last { $0.connected && $0.currentTab != nil }?.currentTab
-            store.split(with: working ?? store.tabs.last { $0 !== selected } ?? store.open(nil, select: false))
+            showBeside(working ?? store.tabs.last { $0 !== selected } ?? store.open(nil, select: false))
         }
         store.dismissNotice()
         if let beside = store.beside { Announcer.say("\(beside.label)을(를) 옆에 엽니다") }
     }
 
     private func noticeUser(_ event: NSEvent) {
-        guard event.window === window, let tab = store.selected, let session = tab.owner,
+        // 고른 탭이 아니라 입력을 실제로 받는 탭의 AI를 멈춘다.
+        guard let target = target(of: event), let session = store.tabs.first(where: { target.isDescendant(of: $0.webView) })?.owner,
             session.connected, session.handover == nil, !session.isPaused
         else { return }
-        let target: NSView? = switch event.type {
-        case .leftMouseDown, .rightMouseDown: window.contentView?.superview?.hitTest(event.locationInWindow)
-        case .keyDown: event.modifierFlags.contains(.command) ? nil : window.firstResponder as? NSView
-        default: nil
-        }
-        if target?.isDescendant(of: tab.webView) == true { agents.pause(session, "사용자가 조작함") }
+        agents.pause(session, "사용자가 조작함")
     }
 
     @objc func back() {
-        if let tab = store.selected, tab.page.isUnsafe { tab.page.leaveUnsafe() } else { page?.goBack() }
+        if let tab = store.selected, tab.page.isUnsafe { return tab.page.leaveUnsafe() }
+        if !leaveGivenSite(to: page?.backForwardList.backItem) { page?.goBack() }
     }
-    @objc func forward() { page?.goForward() }
+    @objc func forward() { if !leaveGivenSite(to: page?.backForwardList.forwardItem) { page?.goForward() } }
+    /// 넘긴 탭에서 사용자가 다른 사이트로 가려 하면 먼저 되찾는다.
+    private func leaveGivenSite(to item: WKBackForwardListItem?) -> Bool {
+        guard let item, store.selected?.ai?.staysOnSite(item.url) == false else { return false }
+        go(item.url.absoluteString)
+        return true
+    }
     @objc func reload() {
         guard let tab = store.selected else { return }
         // 열지 못한 페이지는 새로고침할 문서가 없으므로 주소를 다시 연다.
@@ -425,6 +461,11 @@ final class BrowserWindow: NSObject {
         // 다시 찾아도 없으면 그때마다 알린다.
         if findMissed { Announcer.say("찾는 글이 없습니다") }
     }
+}
+
+extension BrowserWindow: NSMenuItemValidation {
+    /// 묻는 창이 떠 있는 동안 단축키가 그 뒤의 탭을 닫거나 바꾸지 않게 한다. AI는 언제든 멈출 수 있다.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { window.attachedSheet == nil || item.action == #selector(pauseAll) }
 }
 
 extension BrowserWindow: NSWindowDelegate {

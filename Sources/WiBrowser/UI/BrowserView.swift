@@ -63,6 +63,8 @@ private struct PaneCovers: View {
             let frames = PaneContainer.frames(count: panes.count, ratio: store.splitRatio, in: area.size)
             ForEach(Array(zip(panes, frames)), id: \.0.id) { tab, frame in
                 cover(tab)
+                    // 덮은 화면을 누르면 그쪽을 고른다. 웹페이지를 누른 것은 `BrowserWindow`가 본다.
+                    .simultaneousGesture(TapGesture().onEnded { if tab === store.beside { store.select(tab) } }, isEnabled: tab.isCovered)
                     .frame(width: frame.width, height: frame.height)
                     // 어느 쪽에 주소창과 단축키가 쓰이는지 보인다.
                     .overlay(alignment: .top) {
@@ -77,7 +79,7 @@ private struct PaneCovers: View {
 
     @ViewBuilder private func cover(_ tab: Tab) -> some View {
         if tab.page.isUnsafe {
-            UnsafePage(page: tab.page).id(tab.id)
+            UnsafePage(page: tab.page, isSelected: tab === browser.store.selected).id(tab.id)
         } else if let error = tab.loadError {
             ErrorPage(browser: browser, tab: tab, message: error).id(tab.id)
         } else if tab.isBlank {

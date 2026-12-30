@@ -5,7 +5,7 @@ import WiProtocol
 
 /// 표준 웹 확장을 추가하고, 켜고, 지운다. 실행은 WebKit이 맡는다. 근거: ADR 0005.
 ///
-/// 사용자가 추가한 확장은 개인 프로필의 탭에서만 돈다. AI 탭의 화면을 바꿔 승인을 속일 수 있기 때문이다.
+/// 사용자가 추가한 확장은 사용자의 탭에서만 돈다. AI가 쓰는 탭의 화면을 바꿔 승인을 속일 수 있기 때문이다.
 @MainActor @Observable
 final class Extensions: NSObject {
     struct Item: Identifiable {
@@ -52,9 +52,9 @@ final class Extensions: NSObject {
     @ObservationIgnored private var pressed: (id: String, tab: Tab, date: Date)?
     @ObservationIgnored private let paths: AppPaths
     @ObservationIgnored private let file: PrivateFile<[Saved]>
-    @ObservationIgnored private var controllers: [Profile: WKWebExtensionController] = [:]
-    @ObservationIgnored private var windows: [Profile: ExtensionWindow] = [:]
-    @ObservationIgnored private var contexts: [String: [Profile: WKWebExtensionContext]] = [:]
+    @ObservationIgnored private var controllers: [ExtensionSpace: WKWebExtensionController] = [:]
+    @ObservationIgnored private var windows: [ExtensionSpace: ExtensionWindow] = [:]
+    @ObservationIgnored private var contexts: [String: [ExtensionSpace: WKWebExtensionContext]] = [:]
     private var root: URL { URL(filePath: paths.extensions) }
 
     /// 테스트에서는 광고 목록을 스스로 받지 않는다.
@@ -75,16 +75,16 @@ final class Extensions: NSObject {
     }
 
     /// 웹뷰를 만들기 전에 불러야 한다.
-    func install(in configuration: WKWebViewConfiguration, _ profile: Profile) {
-        let storage = profile.extensionStorage(paths), page = storage.webViewConfiguration ?? WKWebViewConfiguration()
+    func install(in configuration: WKWebViewConfiguration, _ space: ExtensionSpace) {
+        let storage = space.storage(paths), page = storage.webViewConfiguration ?? WKWebViewConfiguration()
         page.applicationNameForUserAgent = configuration.applicationNameForUserAgent
         storage.webViewConfiguration = page
         // 확장도 그 프로필의 로그인을 쓴다. 정하지 않으면 앱의 탭과 상관없는 저장소를 본다.
         storage.defaultWebsiteDataStore = configuration.websiteDataStore
         let controller = WKWebExtensionController(configuration: storage)
         controller.delegate = self
-        controllers[profile] = controller
-        windows[profile] = ExtensionWindow(profile)
+        controllers[space] = controller
+        windows[space] = ExtensionWindow(space)
         configuration.webExtensionController = controller
     }
 
@@ -114,9 +114,9 @@ final class Extensions: NSObject {
         items = saved.map { Item(id: $0.id, name: "확장 프로그램", isEnabled: $0.isEnabled, granted: $0.granted) } + items
         cleanFolder()
         await adBlock.prepare()
-        for (profile, window) in windows {
-            controllers[profile]?.didOpenWindow(window)
-            controllers[profile]?.didFocusWindow(window)
+        for (space, window) in windows {
+            controllers[space]?.didOpenWindow(window)
+            controllers[space]?.didFocusWindow(window)
         }
         for id in items.map(\.id) { await load(id) }
         guard refreshesByItself else { return }
@@ -157,8 +157,8 @@ final class Extensions: NSObject {
             }
             guard item.isEnabled, contexts[id] == nil else { return }
             contexts[id] = [:]
-            for profile in item.isBuiltIn ? [Profile.personal, .ai] : [.personal] {
-                guard let controller = controllers[profile] else { continue }
+            for space in item.isBuiltIn ? ExtensionSpace.allCases : [.personal] {
+                guard let controller = controllers[space] else { continue }
                 let context = WKWebExtensionContext(for: found)
                 // 재실행해도 확장의 설정이 이어지게 한다.
                 context.uniqueIdentifier = id
@@ -173,7 +173,7 @@ final class Extensions: NSObject {
                     context.setPermissionStatus(.grantedExplicitly, for: pattern)
                 }
                 try controller.load(context)
-                contexts[id]?[profile] = context
+                contexts[id]?[space] = context
             }
         } catch {
             guard id != AdBlock.id || swaps == self.swaps else { return }
@@ -183,7 +183,7 @@ final class Extensions: NSObject {
     }
 
     private func unload(_ id: String) {
-        for (profile, context) in contexts.removeValue(forKey: id) ?? [:] { try? controllers[profile]?.unload(context) }
+        for (space, context) in contexts.removeValue(forKey: id) ?? [:] { try? controllers[space]?.unload(context) }
     }
 
     /// 이미 열린 페이지에는 새로고침해야 적용된다.
@@ -262,12 +262,12 @@ final class Extensions: NSObject {
 
     // MARK: 버튼과 설정
 
-    func canRun(_ id: String, in tab: Tab?) -> Bool { tab.flatMap { contexts[id]?[$0.profile] } != nil }
+    func canRun(_ id: String, in tab: Tab?) -> Bool { tab.flatMap { contexts[id]?[$0.extensionSpace] } != nil }
 
     /// 툴바에서 고른 확장의 버튼을 누른 것으로 한다.
     func run(_ id: String, in tab: Tab) {
         pressed = (id, tab, .now)
-        contexts[id]?[tab.profile]?.performAction(for: windows[tab.profile]?.handle(tab))
+        contexts[id]?[tab.extensionSpace]?.performAction(for: windows[tab.extensionSpace]?.handle(tab))
     }
 
     func openOptions(_ id: String) {
@@ -290,7 +290,7 @@ final class Extensions: NSObject {
     func didOpen(_ tab: Tab) { notify(tab) { $0.didOpenTab($1) } }
     func didClose(_ tab: Tab) {
         notify(tab) { $0.didCloseTab($1, windowIsClosing: false) }
-        windows[tab.profile]?.forget(tab)
+        windows[tab.extensionSpace]?.forget(tab)
     }
     func didSelect(_ tab: Tab) { notify(tab) { $0.didActivateTab($1, previousActiveTab: nil) } }
     /// 바뀐 것만 알린다. 그대로인 값을 알리면 확장이 같은 페이지를 여러 번 다룬다.
@@ -302,7 +302,7 @@ final class Extensions: NSObject {
     }
 
     private func notify(_ tab: Tab, _ body: (WKWebExtensionController, ExtensionTab) -> Void) {
-        guard let controller = controllers[tab.profile], let handle = windows[tab.profile]?.handle(tab) else { return }
+        guard let controller = controllers[tab.extensionSpace], let handle = windows[tab.extensionSpace]?.handle(tab) else { return }
         body(controller, handle)
     }
 }

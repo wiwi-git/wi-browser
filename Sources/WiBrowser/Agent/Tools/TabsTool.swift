@@ -7,9 +7,7 @@ enum TabsTool: Tool {
         switch call.arguments.string("action") {
         case "list": break
         case "close":
-            let tab = try call.tab()
-            // 사용자가 보던 탭은 닫지 않고 돌려준다.
-            if tab.isGiven, tab.ai?.isPopup == false { call.agents.takeBack(tab) } else { call.store.close(tab) }
+            call.agents.closeForAI(try call.tab())
         default: throw ToolError("bad_arguments", "action은 list 또는 close입니다.")
         }
         let mine = call.agents.tabs(of: call.session)
