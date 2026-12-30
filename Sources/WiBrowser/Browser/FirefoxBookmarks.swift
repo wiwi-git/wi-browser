@@ -74,21 +74,24 @@ enum FirefoxBookmarks {
             switch sqlite3_step(statement) {
             case SQLITE_ROW:
                 guard let address = sqlite3_column_text(statement, 0), let url = URL(string: String(cString: address)) else { continue }
-                items.append((url, sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""))
+                func text(_ column: Int32) -> String { sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "" }
+                items.append((url, text(1), text(2).split(separator: "\u{1f}").map(String.init)))
             case SQLITE_DONE: return items
             default: throw CocoaError(.fileReadCorruptFile)
             }
         }
     }
 
-    /// 도구 모음에 있던 것부터, 보이던 차례대로. 태그는 같은 주소가 또 나오므로 뺀다.
+    /// 도구 모음에 있던 것부터, 보이던 차례대로. 폴더의 이름은 글에 쓰지 않는 문자(31)로 잇는다. 태그는 같은 주소가 또 나오므로 뺀다.
     private static let query = """
-        WITH RECURSIVE tree(id, place) AS (
-          SELECT id, CASE guid WHEN 'toolbar_____' THEN '0' WHEN 'menu________' THEN '1' WHEN 'unfiled_____' THEN '2' ELSE '3' END
+        WITH RECURSIVE tree(id, place, folder) AS (
+          SELECT id, CASE guid WHEN 'toolbar_____' THEN '0' WHEN 'menu________' THEN '1' WHEN 'unfiled_____' THEN '2' ELSE '3' END, ''
           FROM moz_bookmarks WHERE guid IN ('toolbar_____', 'menu________', 'unfiled_____', 'mobile______')
-          UNION SELECT b.id, tree.place || printf('/%08d', b.position) FROM moz_bookmarks b JOIN tree ON b.parent = tree.id
+          UNION SELECT b.id, tree.place || printf('/%08d', b.position),
+            CASE b.type WHEN 2 THEN tree.folder || ifnull(b.title, '') || char(31) ELSE tree.folder END
+          FROM moz_bookmarks b JOIN tree ON b.parent = tree.id
           LIMIT 200000)
-        SELECT p.url, b.title FROM tree JOIN moz_bookmarks b ON b.id = tree.id JOIN moz_places p ON p.id = b.fk
+        SELECT p.url, b.title, tree.folder FROM tree JOIN moz_bookmarks b ON b.id = tree.id JOIN moz_places p ON p.id = b.fk
         WHERE b.type = 1 ORDER BY tree.place
         """
 }

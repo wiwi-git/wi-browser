@@ -63,7 +63,7 @@ struct LibraryView: View {
             Button("내보낸 HTML 파일…") { picksFile = true }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("이 맥에서 쓴 적이 있는 브라우저만 나옵니다. Safari는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더는 나누지 않고 한 줄로 넣습니다.")
+            Text("이 맥에서 쓴 적이 있는 브라우저만 나옵니다. Safari는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더도 그대로 가져옵니다.")
         }
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.html]) { result in
             if case .success(let file) = result { take([file]) }
@@ -83,8 +83,8 @@ struct LibraryView: View {
                 if found.isEmpty { "북마크를 찾지 못했습니다." } else {
                     switch store.bookmarks.add(found) {
                     case nil: "저장하지 못했습니다. 디스크의 남은 공간을 확인하세요."
-                    case 0: "모두 이미 있는 북마크입니다."
-                    case let count?: "\(count)개를 가져왔습니다."
+                    case .init(): "모두 이미 있는 북마크입니다."
+                    case let added?: "\(added.new)개를 가져오고, 이미 있던 \(added.filed)개를 폴더에 정리했습니다."
                     }
                 }
             } else { "파일을 읽지 못했습니다." }

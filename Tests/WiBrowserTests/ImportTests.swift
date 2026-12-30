@@ -26,10 +26,11 @@ extension BrowserTests {
         #expect(BookmarkImport.sources(in: support.appending(path: "없음")).isEmpty)
 
         store.bookmarks.toggle(URL(string: "https://a.example/")!, title: "내 것")
-        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == 2)
+        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == .init(new: 2))
         #expect(store.bookmarks.items.map(\.title) == ["내 것", "나", "다"], "있던 것은 그대로, 웹 주소만")
+        #expect(store.bookmarks.items.map(\.folder) == [[], ["폴더"], []])
         #expect(store.bookmarks.items[1].url.absoluteString == "https://b.example/", "주소에 든 비밀번호는 뺀다")
-        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[1].files)) == 0)
+        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[1].files)) == .init())
         #expect(Bookmarks(paths: paths).items.count == 3, "저장된다")
     }
 
@@ -70,7 +71,8 @@ extension BrowserTests {
         let left = FileManager.default.temporaryDirectory.appending(path: "wi-import-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.creationDate: Date.now.addingTimeInterval(-3600)], ofItemAtPath: left.path)
-        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == 3)
+        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == .init(new: 3))
+        #expect(store.bookmarks.items.map(\.folder) == [[], ["폴더"], []], "도구 모음 자체는 폴더가 아니다")
         #expect(store.bookmarks.items.map(\.title) == ["가", "나", "다"], "방문만 한 곳과 태그는 빼고 도구 모음부터")
         #expect(!FileManager.default.fileExists(atPath: left.path), "앱이 꺼져 남았던 사본을 치운다")
         await #expect(throws: (any Error).self) { try await BookmarkImport.read(sources[1].files) }
@@ -97,7 +99,8 @@ extension BrowserTests {
         let items = BookmarkImport.html(text)
         #expect(items.map(\.title) == ["Q&A '모음' <1>", "둘\n줄", "최근"])
         #expect(items[0].url.absoluteString == "https://a.example/?x=1&y=2")
-        #expect(store.bookmarks.add(items) == 2)
+        #expect(store.bookmarks.add(items) == .init(new: 2))
+        #expect(store.bookmarks.items.allSatisfy { $0.folder == ["폴더"] })
         #expect(BookmarkImport.html("그냥 글").isEmpty)
     }
 
