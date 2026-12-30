@@ -3,6 +3,8 @@ import Foundation
 /// 다른 브라우저의 북마크를 읽는다. 사용자가 고른 것만 읽고, 그쪽 파일은 바꾸지 않는다.
 enum BookmarkImport {
     typealias Item = (url: URL, title: String, folder: [String])
+    /// 이보다 깊은 폴더의 것은 그 위 폴더에 넣는다.
+    static let deepest = 12
     /// 다른 브라우저의 프로필 하나.
     struct Source: Identifiable, Equatable {
         let name: String
@@ -88,41 +90,63 @@ enum BookmarkImport {
             var stop = start
             while stop < bytes.count, tag(at: stop) == nil { stop += 1 }
             let text = String(decoding: bytes[start..<min(stop, start + 1000)], as: UTF8.self)
-            return (unescape(String(text.replacing(/<[^>]*>/, with: ""))).trimmingCharacters(in: .whitespacesAndNewlines), stop)
+            let plain = text.contains("<") ? String(text.replacing(/<[^>]*>/, with: "")) : text
+            return (unescape(plain).trimmingCharacters(in: .whitespacesAndNewlines), stop)
+        }
+        /// 태그가 끝나는 자리. `="…"` 안의 `>`는 건너뛴다. 닫히지 않은 따옴표가 한 번 나오면 그 뒤로는 따옴표를 보지 않는다.
+        var minds = true
+        func end(from start: Int) -> Int? {
+            var quote: UInt8?, last: UInt8 = 0, index = start
+            while minds, index < bytes.count {
+                let byte = bytes[index]
+                if let open = quote {
+                    if byte == open { quote = nil }
+                } else if byte == close {
+                    return index
+                } else if last == UInt8(ascii: "="), byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'") {
+                    quote = byte
+                }
+                if byte > 0x20 { last = byte }
+                index += 1
+            }
+            minds = false
+            return bytes[start...].firstIndex(of: close)
         }
         var found: [Item] = [], index = 0
-        /// 열려 있는 목록마다의 폴더 이름. 이름 없는 목록은 비어 있다.
-        var folders: [String] = [], next = ""
+        /// 지금 있는 폴더, 그리고 열려 있는 목록마다 폴더를 하나 더했는지. 닫히지 않은 목록이 많아도 북마크마다 길어지지 않는다.
+        var folder: [String] = [], opened: [Bool] = [], next = ""
         while index < bytes.count {
             guard let name = tag(at: index) else {
                 index += 1
                 continue
             }
-            guard let end = bytes[index...].firstIndex(of: close) else { break }
+            guard let end = end(from: index) else { break }
             let whole = String(decoding: bytes[index..<end], as: UTF8.self)
             index = end + 1
             switch name {
             case "a":
                 let label = label(from: index)
                 if let match = whole.firstMatch(of: /(?i)\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/), let url = URL(string: unescape(String(match.1 ?? match.2 ?? ""))) {
-                    found.append((url, label.text, folders.filter { !$0.isEmpty }))
+                    found.append((url, label.text, folder))
                 }
                 index = label.stop
             case "h3":
                 let label = label(from: index)
-                // 북마크 바 자체는 폴더로 만들지 않는다.
-                next = whole.localizedCaseInsensitiveContains("PERSONAL_TOOLBAR_FOLDER") ? "" : label.text
+                // 북마크 바와 기타 북마크 자체는 폴더로 만들지 않는다.
+                next = whole.contains(/(?i)PERSONAL_TOOLBAR_FOLDER|UNFILED_BOOKMARKS_FOLDER/) ? "" : label.text
                 index = label.stop
             case "dl":
-                folders.append(next)
+                opened.append(!next.isEmpty && folder.count < deepest)
+                if opened.last == true { folder.append(next) }
                 next = ""
-            case "/dl": _ = folders.popLast()
+            case "/dl": if opened.popLast() == true { folder.removeLast() }
             default: break
             }
         }
         return found
     }
     private static func unescape(_ text: String) -> String {
+        guard text.contains("&") else { return text }
         let names = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " "]
         return text.replacing(/&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-z]{2,4});/) { match in
             let body = match.1

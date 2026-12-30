@@ -40,9 +40,9 @@ struct Toolbar: View {
                         text = tab?.shownURL?.absoluteString ?? ""
                         focused = false
                     }
-                if tab?.url?.recordable != nil {
+                if let page = browser.bookmarkable {
                     IconButton(isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)") { browser.toggleBookmark() }
-                        .contextMenu { if let tab, let url = tab.url { FolderMenu(browser: browser, url: url, title: tab.title) } }
+                        .contextMenu { FolderMenu(browser: browser, url: page.url, title: page.title) }
                 }
             }
             .padding(.leading, 10).padding(.trailing, 6)

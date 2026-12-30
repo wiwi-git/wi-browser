@@ -50,7 +50,7 @@ enum Dialogs {
         let field = addField(current, to: alert)
         guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? nil : String(name.prefix(60))
+        return name.isEmpty ? nil : name
     }
 
     /// 서버가 요구한 이름과 비밀번호를 묻는다. 앱을 끌 때까지만 기억한다.

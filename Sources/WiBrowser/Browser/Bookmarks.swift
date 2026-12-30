@@ -38,9 +38,13 @@ final class Bookmarks {
         var folders: [Folder] = []
 
         /// 위의 폴더까지 함께 만든다.
-        mutating func include(_ folder: Folder) {
-            for length in stride(from: 1, through: folder.count, by: 1) where !folders.contains(Array(folder.prefix(length))) {
-                folders.append(Array(folder.prefix(length)))
+        mutating func include(_ added: [Folder]) {
+            var known = Set(folders)
+            for folder in added where !known.contains(folder) {
+                for length in stride(from: 1, through: folder.count, by: 1) {
+                    let part = Array(folder.prefix(length))
+                    if known.insert(part).inserted { folders.append(part) }
+                }
             }
         }
         /// `old`와 그 안의 것을 `new`로 옮긴다. 이미 있는 폴더면 합친다.
@@ -48,7 +52,7 @@ final class Bookmarks {
             for index in items.indices { items[index].folder = items[index].folder.moved(old, to: new) }
             let all = folders.map { $0.moved(old, to: new) }
             folders = []
-            for folder in all { include(folder) }
+            include(all)
         }
     }
 
@@ -102,7 +106,7 @@ final class Bookmarks {
     func put(_ url: URL, title: String, in folder: Folder) -> Bool {
         guard let url = url.recordable else { return false }
         return change { new in
-            new.include(folder)
+            new.include([folder])
             if let index = new.items.firstIndex(where: { $0.url == url }) {
                 new.items[index].folder = folder
             } else {
@@ -128,25 +132,28 @@ final class Bookmarks {
     /// 저장하지 못하면 nil이다.
     func add(_ imported: [BookmarkImport.Item]) -> Added? {
         var added = Added()
-        let isSaved = change { new in
-            var known = Dictionary(uniqueKeysWithValues: new.items.enumerated().map { ($1.url, $0) }), made = Set(new.folders)
-            for item in imported {
-                guard let url = item.url.recordable else { continue }
-                let folder = item.folder.map(\.folderName).filter { !$0.isEmpty }.prefix(12).map { $0 }
-                if let index = known[url] {
-                    guard new.items[index].folder.isEmpty, !folder.isEmpty else { continue }
-                    new.items[index].folder = folder
-                    // 이번에 넣은 것이 또 나온 것이면 세지 않는다.
-                    if index < items.count { added.filed += 1 }
-                } else {
-                    known[url] = new.items.count
-                    new.items.append(Bookmark(url: url, title: item.title, folder: folder))
-                    added.new += 1
-                }
-                if !folder.isEmpty, made.insert(folder).inserted { new.include(folder) }
+        var new = contents
+        var known = Dictionary(new.items.enumerated().map { ($1.url, $0) }, uniquingKeysWith: { first, _ in first })
+        for item in imported {
+            guard let url = item.url.recordable else { continue }
+            // 아주 깊은 곳의 것은 그 위 폴더에, 앞 100자가 같은 이름은 한 폴더에 모인다.
+            let folder = Array(item.folder.map(\.folderName).filter { !$0.isEmpty }.prefix(BookmarkImport.deepest))
+            if let index = known[url] {
+                guard new.items[index].folder.isEmpty, !folder.isEmpty else { continue }
+                new.items[index].folder = folder
+                // 이번에 넣은 것이 또 나온 것이면 세지 않는다.
+                if index < items.count { added.filed += 1 }
+            } else {
+                known[url] = new.items.count
+                new.items.append(Bookmark(url: url, title: item.title, folder: folder))
+                added.new += 1
             }
         }
-        return isSaved ? added : nil
+        guard added != Added() else { return added }
+        new.include(new.items.map(\.folder))
+        guard file.write(new) else { return nil }
+        contents = new
+        return added
     }
 
     // MARK: 폴더
@@ -159,7 +166,7 @@ final class Bookmarks {
     @discardableResult
     func addFolder(_ name: String, in parent: Folder = []) -> Folder? {
         let folder = parent + [name.folderName]
-        guard folder.last != "", change({ $0.include(folder) }) else { return nil }
+        guard folder.last != "", change({ $0.include([folder]) }) else { return nil }
         for length in 0..<parent.count { open(Array(parent.prefix(length + 1))) }
         return folder
     }
@@ -211,10 +218,14 @@ extension Bookmarks.Contents {
     init(from decoder: any Decoder) throws {
         if let items = try? decoder.singleValueContainer().decode([Bookmarks.Bookmark].self) {
             self.init(items: items)
-            return
+        } else {
+            let values = try decoder.container(keyedBy: Keys.self)
+            self.init(items: try values.decode([Bookmarks.Bookmark].self, forKey: .items), folders: try values.decode([Bookmarks.Folder].self, forKey: .folders))
         }
-        let values = try decoder.container(keyedBy: Keys.self)
-        self.init(items: try values.decode([Bookmarks.Bookmark].self, forKey: .items), folders: try values.decode([Bookmarks.Folder].self, forKey: .folders))
+        // 손으로 고친 파일이어도 같은 주소는 하나만, 폴더는 빠짐없이 둔다. 폴더가 없으면 목록에 보이지 않는다.
+        var known: Set<URL> = []
+        items.removeAll { !known.insert($0.url).inserted }
+        include(items.map(\.folder))
     }
 }
 

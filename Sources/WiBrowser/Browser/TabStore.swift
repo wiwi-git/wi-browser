@@ -332,12 +332,12 @@ final class TabStore {
         saveSoon()
     }
     func group(_ tab: Tab, named name: String) {
-        let group = TabGroup(name: name)
+        let group = TabGroup(name: String(name.prefix(60)))
         groups.append(group)
         move(tab, to: group)
     }
     func rename(_ group: TabGroup, _ name: String) {
-        group.name = name
+        group.name = String(name.prefix(60))
         saveSoon()
     }
     func collapse(_ group: TabGroup, _ isCollapsed: Bool) {

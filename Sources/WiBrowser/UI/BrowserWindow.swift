@@ -16,7 +16,14 @@ final class BrowserWindow: NSObject {
     var showsExtensions = false
     var showsTabFinder = false
     var showsHistory = false
-    var showsBookmarks = false
+    var showsBookmarks = false {
+        didSet {
+            // 찾기 칸에 있던 커서는 패널과 함께 사라지지 않게 페이지로 돌려보낸다.
+            if !showsBookmarks, searchesBookmarks { window.makeFirstResponder(page) }
+        }
+    }
+    /// 북마크 찾기 칸에 커서가 있다.
+    @ObservationIgnored var searchesBookmarks = false
     let suggestions = AddressSuggestions()
     let hints = Hints()
     @ObservationIgnored let connections: Connections
@@ -31,6 +38,8 @@ final class BrowserWindow: NSObject {
     private var isWide: Bool { width >= 860 }
     /// 번역과 AI 활동을 함께 놓아도 페이지가 보이는 너비.
     private var fitsBoth: Bool { width >= 1220 }
+    /// 번역을 놓아도 페이지가 보이는 너비.
+    private var translatorNeeds: Double { showsBookmarks ? 960 : 860 }
     @ObservationIgnored private var monitor: Any?
     /// 테스트에서는 바꿔 끼운다.
     @ObservationIgnored lazy var askName: (_ title: String, _ current: String) async -> String? = { [window] in
@@ -47,10 +56,10 @@ final class BrowserWindow: NSObject {
     /// 탭 목록. 북마크와 함께 놓아 페이지가 너무 좁아지면 북마크가 그 자리를 쓴다.
     var sidebarShown: Bool {
         let others = Self.sidebarWidth + Self.bookmarksWidth + (translatorShown ? Self.translatorWidth : 0) + (activityShown ? Self.activityWidth : 0)
-        return showsSidebar && (!showsBookmarks || width - others >= 380)
+        return showsSidebar && (!showsBookmarks || width - others >= (store.beside == nil ? 380 : PaneContainer.minimumWidth * 2 + 10))
     }
-    var translatorShown: Bool { isWide && translator.isShown }
-    var activityShown: Bool { isWide && (fitsBoth || !translator.isShown) && (activityChoice ?? !agents.sessions.isEmpty) }
+    var translatorShown: Bool { width >= translatorNeeds && translator.isShown }
+    var activityShown: Bool { isWide && (fitsBoth || !translatorShown) && (activityChoice ?? !agents.sessions.isEmpty) }
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
     var notice: Notice?
     @ObservationIgnored let autoScroll = AutoScroll()
@@ -111,11 +120,14 @@ final class BrowserWindow: NSObject {
 
     @objc func openHistory() { showsHistory = true }
     @objc func toggleBookmarks() { showsBookmarks.toggle() }
+    /// 보고 있는 페이지. 열지 못한 화면에서는 주소창과 다른 앞 페이지가 남아 있을 수 있어 뺀다.
+    var bookmarkable: (url: URL, title: String)? {
+        guard let tab = store.selected, tab.loadError == nil, let url = tab.url, url.recordable != nil else { return nil }
+        return (url, tab.title)
+    }
     @objc func toggleBookmark() {
-        guard let tab = store.selected, tab.loadError == nil, let url = tab.url, url.recordable != nil else {
-            return notice = Notice("이 페이지는 북마크에 넣을 수 없습니다.")
-        }
-        report(store.bookmarks.toggle(url, title: tab.title))
+        guard let page = bookmarkable else { return notice = Notice("이 페이지는 북마크에 넣을 수 없습니다.") }
+        report(store.bookmarks.toggle(page.url, title: page.title))
     }
 
     /// 다른 앱에서 누른 링크. 웹 주소만 받는다.
@@ -216,7 +228,8 @@ final class BrowserWindow: NSObject {
     @objc func focusAddress() { addressFocus += 1 }
     @objc func toggleSidebar() {
         // 북마크가 자리를 대신 쓰고 있으면 탭 목록으로 돌아간다.
-        if showsSidebar, !sidebarShown { showsBookmarks = false } else { showsSidebar.toggle() }
+        showsSidebar = !sidebarShown
+        if showsSidebar, !sidebarShown { showsBookmarks = false }
     }
     @objc func openConnections() { showsConnections = true }
     @objc func checkSecurityUpdates() { Task { await security.checkNow() } }
@@ -299,7 +312,7 @@ final class BrowserWindow: NSObject {
 
     @objc func toggleTranslator() {
         if translatorShown { return translator.hide() }
-        widen()
+        widen(to: translatorNeeds)
         translator.show()
     }
     @objc func translateSelection() {
@@ -310,7 +323,7 @@ final class BrowserWindow: NSObject {
         translate(text)
     }
     private func translate(_ text: String) {
-        widen()
+        widen(to: translatorNeeds)
         translator.translate(text)
     }
     func openTranslatorInTab() {
@@ -318,8 +331,8 @@ final class BrowserWindow: NSObject {
         translator.hide()
     }
 
-    private func widen() {
-        if !isWide { window.setContentSize(NSSize(width: 960, height: window.contentLayoutRect.height)) }
+    private func widen(to least: Double = 860) {
+        if width < least { window.setContentSize(NSSize(width: 980, height: window.contentLayoutRect.height)) }
     }
     private func measure() {
         let new = (window.frame.width / 20).rounded(.down) * 20
