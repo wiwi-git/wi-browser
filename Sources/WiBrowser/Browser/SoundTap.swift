@@ -123,7 +123,7 @@ actor SoundTap: SoundSource {
 
     struct Problem: LocalizedError {
         let code: OSStatus
-        var errorDescription: String? { "브라우저의 소리를 받지 못했습니다(\(code)). 자막을 다시 켜 보고, 그래도 안 되면 시스템 설정에서 WiBrowser의 시스템 오디오 녹음을 허용했는지 확인해 주세요." }
+        var errorDescription: String? { "브라우저의 소리를 받지 못했습니다(\(code)). 자막을 다시 켜 보고, 그래도 안 되면 시스템 설정에서 wi browser의 시스템 오디오 녹음을 허용했는지 확인해 주세요." }
     }
     private func check(_ code: OSStatus) throws { if code != noErr { throw Problem(code: code) } }
 

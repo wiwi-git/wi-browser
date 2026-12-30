@@ -46,4 +46,34 @@ extension BrowserTests {
         try press(4)
         await eventually("앞으로") { tab.title == "다" }
     }
+
+    @Test func 나눈_화면에서는_뒤로_버튼을_누른_쪽이_움직인다() async throws {
+        let server = try await TestServer(["/a": (html, "<title>가</title>"), "/b": (html, "<title>나</title>")])
+        browser.window.setContentSize(NSSize(width: 1200, height: 600))
+        browser.window.orderFront(nil)
+        defer { browser.window.orderOut(nil) }
+        let mine = store.selected!, other = store.open(nil, select: false)
+        for tab in [mine, other] {
+            for (path, title) in [("/a", "가"), ("/b", "나")] {
+                tab.webView.load(URLRequest(url: server.url(path)))
+                await eventually("\(title) 열림") { tab.title == title && !tab.isLoading }
+            }
+        }
+        browser.showBeside(other)
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        // 옆쪽을 오류 화면이 덮고 있다.
+        other.webView.load(URLRequest(url: URL(string: "http://127.0.0.1:59871/none")!))
+        await eventually("오류") { other.loadError != nil }
+        try #require(store.selected === mine && store.beside === other)
+        func press(on tab: Tab) throws {
+            let web = tab.webView, place = web.convert(NSPoint(x: web.bounds.midX, y: web.bounds.midY), to: nil)
+            for type in [NSEvent.EventType.otherMouseDown, .otherMouseUp] { NSApp.sendEvent(try mouse(type, button: 3, at: place)) }
+        }
+        try press(on: other)
+        #expect(store.selected === other, "덮은 화면 위에서도 그쪽을 고른다")
+        await eventually("옆쪽이 뒤로") { other.title == "가" && other.loadError == nil }
+        #expect(mine.title == "나", "반대쪽은 그대로다")
+        try press(on: mine)
+        await eventually("이쪽이 뒤로") { store.selected === mine && mine.title == "가" }
+    }
 }

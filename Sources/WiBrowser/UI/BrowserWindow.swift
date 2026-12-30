@@ -371,7 +371,10 @@ final class BrowserWindow: NSObject {
         // 놓는 것도 페이지에 보내지 않는다.
         guard event.type == .otherMouseDown, window.attachedSheet == nil else { return true }
         hints.hide()
-        chooseSide(event)
+        // 오류나 새 탭처럼 앱이 덮은 화면 위에서도 그쪽을 고르게, 뷰가 아니라 자리로 본다.
+        if let web = store.beside?.webView, web.window === window, web.bounds.contains(web.convert(event.locationInWindow, from: nil)), let beside = store.beside {
+            store.select(beside)
+        }
         noticeUser(event)
         if isBack { back() } else { forward() }
         return true

@@ -39,7 +39,7 @@ struct CaptionBar: View {
             }
         case .on:
             if captions.isDeaf {
-                Text("소리가 들어오지 않습니다. 영상이 조용한 것일 수 있습니다. 계속 그러면 시스템 설정의 “화면 및 시스템 오디오 녹음”에서 WiBrowser를 켜고 자막을 다시 켜 주세요.")
+                Text("소리가 들어오지 않습니다. 영상이 조용한 것일 수 있습니다. 계속 그러면 시스템 설정의 “화면 및 시스템 오디오 녹음”에서 wi browser를 켜고 자막을 다시 켜 주세요.")
                     .fixedSize(horizontal: false, vertical: true)
                 settingsButton
             } else if captions.shown.isEmpty, captions.isIdle {
