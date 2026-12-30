@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 
 @testable import WiBrowser
@@ -30,6 +31,56 @@ extension BrowserTests {
         #expect(store.bookmarks.items[1].url.absoluteString == "https://b.example/", "주소에 든 비밀번호는 뺀다")
         #expect(store.bookmarks.add(try await BookmarkImport.read(sources[1].files)) == 0)
         #expect(Bookmarks(paths: paths).items.count == 3, "저장된다")
+    }
+
+    @Test func 켜져_있는_파이어폭스의_북마크도_가져온다() async throws {
+        let support = URL(filePath: NSTemporaryDirectory() + "wi-" + UUID().uuidString), firefox = support.appending(path: "Firefox")
+        defer { try? FileManager.default.removeItem(at: support) }
+        for name in ["old", "main"] { try FileManager.default.createDirectory(at: firefox.appending(path: "Profiles/\(name)"), withIntermediateDirectories: true) }
+        try """
+            [Profile1]
+            Name=옛것
+            Path=Profiles/old
+
+            [Profile0]
+            Name=default-release
+            Path=Profiles/main
+
+            [Install1]
+            Default=Profiles/main
+            """.write(to: firefox.appending(path: "profiles.ini"), atomically: true, encoding: .utf8)
+        let file = firefox.appending(path: "Profiles/main/places.sqlite")
+        try Data().write(to: firefox.appending(path: "Profiles/old/places.sqlite"))
+        // 닫지 않고 둔다. 파이어폭스가 켜져 있을 때처럼 새 북마크는 -wal에만 있다.
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        try #require(sqlite3_open(file.path, &database) == SQLITE_OK)
+        let made = sqlite3_exec(database, """
+            PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+            CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT);
+            CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, guid TEXT);
+            INSERT INTO moz_places VALUES (1,'https://a.example/'),(2,'https://b.example/'),(3,'https://c.example/'),(4,'https://visited.example/'),(5,'place:sort=8');
+            INSERT INTO moz_bookmarks VALUES (1,2,NULL,0,0,'','root________'),(2,2,NULL,1,0,'menu','menu________'),(3,2,NULL,1,1,'toolbar','toolbar_____'),
+              (4,2,NULL,1,2,'tags','tags________'),(10,1,3,2,0,'다','x1'),(11,1,2,12,0,'나','x2'),(12,2,NULL,3,1,'폴더','x3'),(13,1,1,3,0,'가','x4'),
+              (14,2,NULL,4,0,'태그','x5'),(15,1,1,14,0,NULL,'x6'),(16,1,5,3,2,'자주 가는 곳','x7');
+            """, nil, nil, nil)
+        try #require(made == SQLITE_OK)
+        let sources = BookmarkImport.sources(in: support)
+        #expect(sources.map(\.name) == ["Firefox", "Firefox · 옛것"], "쓰는 프로필이 앞에")
+        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == 3)
+        #expect(store.bookmarks.items.map(\.title) == ["가", "나", "다"], "방문만 한 곳과 태그는 빼고 도구 모음부터")
+        await #expect(throws: (any Error).self) { try await BookmarkImport.read(sources[1].files) }
+    }
+
+    @Test func AI_브라우저의_북마크도_찾는다() throws {
+        let support = URL(filePath: NSTemporaryDirectory() + "wi-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: support) }
+        for path in ["BrowserClaw", "BrowserOS", "Dia/User Data", "Comet"] {
+            let folder = support.appending(path: path + "/Default")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try "{}".write(to: folder.appending(path: "Bookmarks"), atomically: true, encoding: .utf8)
+        }
+        #expect(Set(BookmarkImport.sources(in: support).map(\.name)) == ["BrowserOS neo", "BrowserOS", "Dia", "Comet"])
     }
 
     @Test func 내보낸_HTML의_북마크를_가져온다() {

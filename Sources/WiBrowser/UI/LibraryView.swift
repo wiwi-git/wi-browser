@@ -63,7 +63,7 @@ struct LibraryView: View {
             Button("내보낸 HTML 파일…") { picksFile = true }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("Safari와 Firefox는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더는 나누지 않고 한 줄로 넣습니다.")
+            Text("이 맥에서 쓴 적이 있는 브라우저만 나옵니다. Safari는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더는 나누지 않고 한 줄로 넣습니다.")
         }
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.html]) { result in
             if case .success(let file) = result { take([file]) }

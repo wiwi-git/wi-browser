@@ -14,11 +14,12 @@ enum BookmarkImport {
     private static let chromiums = [
         ("Chrome", "Google/Chrome"), ("Edge", "Microsoft Edge"), ("Brave", "BraveSoftware/Brave-Browser"), ("Arc", "Arc/User Data"),
         ("웨일", "Naver/Whale"), ("Vivaldi", "Vivaldi"), ("Dia", "Dia/User Data"), ("Comet", "Comet"),
+        ("BrowserOS neo", "BrowserClaw"), ("BrowserOS", "BrowserOS"),
     ]
 
     /// 이 맥에 북마크가 있는 브라우저. 이름을 붙이려고 프로필의 이름만 읽는다.
     static func sources(in support: URL = .applicationSupportDirectory) -> [Source] {
-        chromiums.flatMap { name, path -> [Source] in
+        FirefoxBookmarks.sources(in: support) + chromiums.flatMap { name, path -> [Source] in
             let root = support.appending(path: path)
             let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             let titles = profileNames(root)
@@ -45,6 +46,7 @@ enum BookmarkImport {
     @concurrent
     static func read(_ files: [URL]) async throws -> [Item] {
         try files.flatMap { file in
+            if FirefoxBookmarks.isDatabase(file) { return try FirefoxBookmarks.read(file) }
             guard try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= 50_000_000 else { throw CocoaError(.fileReadTooLarge) }
             let data = try Data(contentsOf: file)
             // 크롬의 파일은 JSON이다. 해석하지 못했으면 북마크가 없다고 하지 않고 읽지 못했다고 알린다.
