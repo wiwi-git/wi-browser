@@ -19,15 +19,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await store.extensions.start(within: .seconds(8))
             store.restore()
         }
-        self.ready = ready
-        open(waiting)
         // 이미 켜진 앱이 있으면 여기서 끝난다. 그 앱이 쓰는 파일과 소켓을 건드리기 전이어야 한다.
         do {
             try ControlServer(router: ToolRouter(agents: agents), ready: ready).start()
         } catch {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
-            exit(1)
+            return handOver(waiting)
         }
+        self.ready = ready
+        open(waiting)
         if !store.paths.isTest { browser.security.start() }
         // kill로 끝낼 때도 탭과 쿠키를 저장하고 끝낸다.
         signal(SIGTERM, SIG_IGN)
@@ -52,6 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await ready?.value
             browser?.openFromOtherApp(urls)
         }
+    }
+
+    /// 이미 켜진 앱에 링크를 전하고 끝난다. 그냥 끝나면 누른 링크가 사라진다.
+    private func handOver(_ urls: [URL]) {
+        let other = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .first { $0.processIdentifier != getpid() }?.bundleURL
+        guard !urls.isEmpty, let other else { exit(1) }
+        NSWorkspace.shared.open(urls, withApplicationAt: other, configuration: NSWorkspace.OpenConfiguration()) { _, _ in exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(1) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

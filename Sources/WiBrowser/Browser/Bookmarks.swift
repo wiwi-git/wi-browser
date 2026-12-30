@@ -32,15 +32,15 @@ final class Bookmarks {
         file.write(items)
     }
 
-    /// 다른 브라우저에서 가져온 것을 뒤에 붙인다. 이미 있는 주소와 웹이 아닌 주소는 뺀다. 넣은 수를 돌려준다.
-    func add(_ imported: [BookmarkImport.Item]) -> Int {
+    /// 다른 브라우저에서 가져온 것을 뒤에 붙인다. 이미 있는 주소와 웹이 아닌 주소는 뺀다. 넣은 수를 돌려주고, 저장하지 못하면 nil이다.
+    func add(_ imported: [BookmarkImport.Item]) -> Int? {
         var known = Set(items.map(\.url)), new: [Bookmark] = []
         for item in imported {
             if let url = item.url.recordable, known.insert(url).inserted { new.append(Bookmark(url: url, title: item.title)) }
         }
         guard !new.isEmpty else { return 0 }
+        guard file.write(items + new) else { return nil }
         items += new
-        file.write(items)
         return new.count
     }
 

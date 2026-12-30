@@ -6,8 +6,9 @@ enum BookmarkImport {
     /// 크롬과 같은 형식을 쓰는 브라우저의 프로필 하나.
     struct Source: Identifiable, Equatable {
         let name: String
-        let file: URL
-        var id: URL { file }
+        /// 계정에 동기화한 북마크는 다른 파일에 있다.
+        let files: [URL]
+        var id: URL { files[0] }
     }
 
     private static let chromiums = [
@@ -20,12 +21,13 @@ enum BookmarkImport {
         chromiums.flatMap { name, path -> [Source] in
             let root = support.appending(path: path)
             let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-            let files = folders.map { $0.appending(path: "Bookmarks") }.filter { FileManager.default.fileExists(atPath: $0.path) }
-                .sorted { $0.path < $1.path }
             let titles = profileNames(root)
-            return files.map { file in
-                let folder = file.deletingLastPathComponent().lastPathComponent
-                return Source(name: files.count == 1 ? name : "\(name) · \(titles[folder] ?? folder)", file: file)
+            let profiles = folders.sorted { $0.path < $1.path }.compactMap { folder in
+                let files = ["Bookmarks", "AccountBookmarks"].map { folder.appending(path: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+                return files.isEmpty ? nil : (folder: folder.lastPathComponent, files: files)
+            }
+            return profiles.map { profile in
+                Source(name: profiles.count == 1 ? name : "\(name) · \(titles[profile.folder] ?? profile.folder)", files: profile.files)
             }
         }
     }
@@ -39,32 +41,57 @@ enum BookmarkImport {
         return state?.profile.info_cache.compactMapValues(\.name) ?? [:]
     }
 
-    static func read(_ file: URL) throws -> [Item] {
-        let data = try Data(contentsOf: file)
-        return (try? chromium(data)) ?? html(String(decoding: data, as: UTF8.self))
+    /// 큰 파일을 읽는 동안 창이 멈추지 않게 뒤에서 읽는다.
+    @concurrent
+    static func read(_ files: [URL]) async throws -> [Item] {
+        try files.flatMap { file in
+            guard try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= 50_000_000 else { throw CocoaError(.fileReadTooLarge) }
+            let data = try Data(contentsOf: file)
+            // 크롬의 파일은 JSON이다. 해석하지 못했으면 북마크가 없다고 하지 않고 읽지 못했다고 알린다.
+            let first = data.first { !" \n\r\t".utf8.contains($0) }
+            return first == UInt8(ascii: "{") ? try chromium(data) : html(String(decoding: data, as: UTF8.self))
+        }
     }
 
+    /// 모르는 값이 섞여 있어도 아는 것은 읽는다.
     static func chromium(_ data: Data) throws -> [Item] {
-        struct Node: Decodable {
-            let name: String?
-            let url: String?
-            let children: [Node]?
-            var items: [Item] {
-                (url.flatMap(URL.init).map { [($0, name ?? "")] } ?? []) + (children ?? []).flatMap(\.items)
-            }
+        guard let file = try JSONSerialization.jsonObject(with: data) as? [String: Any], let roots = file["roots"] as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
         }
-        struct File: Decodable { let roots: [String: Node] }
-        let roots = try JSONDecoder().decode(File.self, from: data).roots
+        func items(in node: Any?) -> [Item] {
+            guard let node = node as? [String: Any] else { return [] }
+            let own = (node["url"] as? String).flatMap(URL.init(string:)).map { [($0, node["name"] as? String ?? "")] } ?? []
+            return own + (node["children"] as? [Any] ?? []).flatMap(items)
+        }
         // 북마크 바에 있던 것이 앞에 온다.
-        return ["bookmark_bar", "other", "synced"].flatMap { roots[$0]?.items ?? [] }
+        return ["bookmark_bar", "other", "synced"].flatMap { items(in: roots[$0]) }
     }
 
-    /// 브라우저가 내보낸 북마크 파일. 형식이 느슨해 링크만 골라 읽는다.
+    /// 브라우저가 내보낸 북마크 파일. 형식이 느슨해 링크만 골라 읽는다. 태그가 깨져 있어도 오래 걸리지 않게 앞에서부터 한 번만 훑는다.
     static func html(_ text: String) -> [Item] {
-        text.matches(of: /(?is)<a\s[^>]*?href\s*=\s*"([^"]*)"[^>]*>(.*?)<\/a>/).compactMap { match in
-            let title = unescape(String(match.2.replacing(/<[^>]*>/, with: ""))).trimmingCharacters(in: .whitespacesAndNewlines)
-            return URL(string: unescape(String(match.1))).map { ($0, title) }
+        let bytes = Array(text.utf8), a = UInt8(ascii: "a"), open = UInt8(ascii: "<"), close = UInt8(ascii: ">")
+        func at(_ index: Int) -> UInt8 { index < bytes.count ? bytes[index] | 0x20 : 0 }
+        /// `<a `로 시작하는지. 빈칸 글자는 0x20을 더해도 `a-z`가 되지 않는다.
+        func opensLink(_ index: Int) -> Bool { bytes[index] == open && at(index + 1) == a && index + 2 < bytes.count && bytes[index + 2] <= 0x20 }
+        func closesLink(_ index: Int) -> Bool { bytes[index] == open && index + 1 < bytes.count && bytes[index + 1] == UInt8(ascii: "/") && at(index + 2) == a }
+        var found: [Item] = [], index = 0
+        while index < bytes.count {
+            guard opensLink(index) else {
+                index += 1
+                continue
+            }
+            guard let end = bytes[index...].firstIndex(of: close) else { break }
+            var stop = end + 1
+            while stop < bytes.count, !opensLink(stop), !closesLink(stop) { stop += 1 }
+            let tag = String(decoding: bytes[index..<end], as: UTF8.self)
+            // 제목이 닫히지 않은 채 이어지면 앞부분만 쓴다.
+            let title = String(decoding: bytes[(end + 1)..<min(stop, end + 1001)], as: UTF8.self)
+            if let match = tag.firstMatch(of: /(?i)\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/), let url = URL(string: unescape(String(match.1 ?? match.2 ?? ""))) {
+                found.append((url, unescape(String(title.replacing(/<[^>]*>/, with: ""))).trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+            index = stop
         }
+        return found
     }
     private static func unescape(_ text: String) -> String {
         let names = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " "]

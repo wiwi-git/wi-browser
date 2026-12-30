@@ -59,14 +59,14 @@ struct LibraryView: View {
         .padding(20).frame(width: 640, height: 520)
         .onAppear { searching = true }
         .confirmationDialog("어디에서 북마크를 가져올까요?", isPresented: $picksSource) {
-            ForEach(sources) { source in Button(source.name) { take(source.file) } }
+            ForEach(sources) { source in Button(source.name) { take(source.files) } }
             Button("내보낸 HTML 파일…") { picksFile = true }
             Button("취소", role: .cancel) {}
         } message: {
             Text("Safari와 Firefox는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더는 나누지 않고 한 줄로 넣습니다.")
         }
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.html]) { result in
-            if case .success(let file) = result { take(file) }
+            if case .success(let file) = result { take([file]) }
         }
         .confirmationDialog("방문 기록을 모두 지울까요?", isPresented: $confirmsClear) {
             Button("모두 지우기", role: .destructive) { store.clearHistory() }
@@ -76,14 +76,21 @@ struct LibraryView: View {
         }
     }
 
-    private func take(_ file: URL) {
-        do {
-            let found = try BookmarkImport.read(file), count = store.bookmarks.add(found)
-            importResult = found.isEmpty ? "북마크를 찾지 못했습니다." : count == 0 ? "모두 이미 있는 북마크입니다." : "\(count)개를 가져왔습니다."
-        } catch {
-            importResult = "파일을 읽지 못했습니다."
+    private func take(_ files: [URL]) {
+        importResult = "읽는 중…"
+        Task {
+            let result = if let found = try? await BookmarkImport.read(files) {
+                if found.isEmpty { "북마크를 찾지 못했습니다." } else {
+                    switch store.bookmarks.add(found) {
+                    case nil: "저장하지 못했습니다. 디스크의 남은 공간을 확인하세요."
+                    case 0: "모두 이미 있는 북마크입니다."
+                    case let count?: "\(count)개를 가져왔습니다."
+                    }
+                }
+            } else { "파일을 읽지 못했습니다." }
+            importResult = result
+            Announcer.say(result)
         }
-        Announcer.say(importResult ?? "")
     }
 
     @ViewBuilder private var list: some View {

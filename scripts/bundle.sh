@@ -16,17 +16,17 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/WiBrowser" "$bin/wi-mcp" "$app/Contents/MacOS/"
 # 번들 ID, 버전, Info.plist는 Xcode 프로젝트와 함께 쓴다.
+# 개발용은 이 맥의 링크를 가로채지 않게, 브라우저라고 적지 않은 것을 쓴다.
+if [ "$config" = release ]; then plist=scripts/Info.plist; else plist=scripts/Info-Debug.plist; fi
 setting() { sed -n "s/.*$1 = \([^;]*\);.*/\1/p" WiBrowser.xcodeproj/project.pbxproj | tr -d '"' | grep -v 'wi-mcp$' | head -1; }
 sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$(setting PRODUCT_BUNDLE_IDENTIFIER)/" \
   -e "s/\$(MARKETING_VERSION)/$(setting MARKETING_VERSION)/" \
   -e "s/\$(CURRENT_PROJECT_VERSION)/$(git rev-list --count HEAD 2>/dev/null || echo 1)/" \
-  scripts/Info.plist > "$app/Contents/Info.plist"
+  "$plist" > "$app/Contents/Info.plist"
 if grep -q '\$(' "$app/Contents/Info.plist"; then
   echo "Info.plist에 채우지 못한 값이 있습니다." >&2
   exit 1
 fi
-# 시험하려고 만든 앱이 이 맥의 링크를 가로채지 않게, 배포용에만 브라우저라고 적는다.
-if [ "$config" != release ]; then plutil -remove CFBundleURLTypes "$app/Contents/Info.plist"; fi
 mkdir -p "$app/Contents/Resources"
 if ! message="$(xcrun actool Sources/WiBrowser/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon \
   --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null 2>&1)" ||
