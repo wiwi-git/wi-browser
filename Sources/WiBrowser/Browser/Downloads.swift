@@ -7,12 +7,14 @@ final class DownloadItem: Identifiable {
     enum State: Equatable { case running, done, failed(String) }
     let name: String
     let file: URL
+    /// 사람과 AI에게 보일 경로. URL의 경로는 한글을 "ㅅㅜ"처럼 풀어 놓는다.
+    var path: String { file.deletingLastPathComponent().path + "/" + name }
     var progress = 0.0
     var state = State.running
     @ObservationIgnored var watcher: NSKeyValueObservation?
 
     init(name: String, file: URL) {
-        self.name = name
+        self.name = name.precomposedStringWithCanonicalMapping
         self.file = file
     }
 }
@@ -39,6 +41,17 @@ final class Downloads: NSObject {
         download.delegate = self
     }
     func clearFinished() { items.removeAll { $0.state != .running } }
+
+    /// 파일 URL을 거치면 한글 이름이 풀려 저장되고, Windows로 보내면 "ㅅㅜㅈㅓㅇ"처럼 보인다. 합친 이름으로 다시 적는다.
+    /// FileManager도 이름을 풀어 쓰므로 `rename`에 글자를 그대로 준다.
+    private static func composeName(of item: DownloadItem) {
+        let old = item.file.path, new = item.path
+        guard !old.utf8.elementsEqual(new.utf8) else { return }
+        // APFS는 두 이름을 같은 파일로 본다. 다르게 보는 디스크에서 다른 파일이 있으면 덮어쓰지 않는다.
+        var from = stat(), to = stat()
+        guard lstat(old, &from) == 0, lstat(new, &to) != 0 || from.st_ino == to.st_ino && from.st_dev == to.st_dev else { return }
+        rename(old, new)
+    }
 
     /// 서버가 준 이름에서 경로를 떼고, 있는 파일을 덮어쓰지 않는 이름을 고른다.
     static func destination(for suggested: String, in folder: URL) -> URL {
@@ -87,6 +100,7 @@ extension Downloads: WKDownloadDelegate {
             kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload, kLSQuarantineAgentNameKey as String: "wi-browser",
         ]
         try? file.setResourceValues(values)
+        Self.composeName(of: item)
         item.progress = 1
         item.state = .done
     }

@@ -28,7 +28,7 @@ enum DownloadsTool: Tool {
         case .failed(let reason): return "실패 · \(item.name) · \(reason)"
         case .done:
             let size = (try? item.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            return "완료 · \(item.file.path) · \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))"
+            return "완료 · \(item.path) · \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))"
         }
     }
 }

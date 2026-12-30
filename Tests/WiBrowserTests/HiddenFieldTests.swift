@@ -82,4 +82,42 @@ extension BrowserTests {
         let tab = try #require(session.currentTab)
         #expect(tab.ai?.waitingDownloads == 0)
     }
+
+    /// 디스크에 적힌 이름 그대로. FileManager와 문자열 비교는 풀린 이름과 합친 이름을 같다고 본다.
+    private func rawNames(in folder: String) -> [[UInt8]] {
+        guard let stream = opendir(folder) else { return [] }
+        defer { closedir(stream) }
+        var names: [[UInt8]] = []
+        while let entry = readdir(stream) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: UInt8.self, capacity: Int(entry.pointee.d_namlen)) { Array(UnsafeBufferPointer(start: $0, count: Int(entry.pointee.d_namlen))) }
+            }
+            if name.first != UInt8(ascii: ".") { names.append(name) }
+        }
+        return names.sorted { $0.lexicographicallyPrecedes($1) }
+    }
+
+    @Test func 받은_파일의_한글_이름을_풀어_쓰지_않는다() async throws {
+        let session = trusted(7), encoded = "보고서.txt".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let (router, page, server) = try await open("""
+            <button onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['가나'])); a.download = '계획-수정.hwp'; a.click()">만든 파일</button>
+            <a href="/f">서버 파일</a>
+            """, session, extra: ["/f": ("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=UTF-8''\(encoded)", "다")])
+        for name in ["만든 파일", "만든 파일", "서버 파일"] {
+            let clicked = await call(router, session, "click", ["ref": try ref(page, name)])
+            let done = await callAnswering(.allow, router, session, "downloads", ["timeout": 10])
+            #expect(done.asked.count == 1 && !done.text.contains("실패"), "\(done) \(clicked.text)")
+        }
+        withExtendedLifetime(server) {}
+        let folder = store.paths.downloads
+        #expect(rawNames(in: folder) == ["계획-수정 2.hwp", "계획-수정.hwp", "보고서.txt"].map { Array($0.precomposedStringWithCanonicalMapping.utf8) },
+            "\(rawNames(in: folder).map { String(decoding: $0, as: UTF8.self).unicodeScalars.count })")
+        // AI에게 알려 주는 경로의 글자도 합친 것이고, 그 경로로 열린다.
+        let told = await call(router, session, "downloads").text
+        for path in ["계획-수정 2.hwp", "계획-수정.hwp", "보고서.txt"].map({ folder + "/" + $0 }) {
+            #expect(Array(told.utf8).firstRange(of: Array(path.utf8)) != nil, "\(told)")
+            #expect(FileManager.default.fileExists(atPath: path))
+        }
+        #expect(try String(contentsOfFile: folder + "/보고서.txt", encoding: .utf8) == "다")
+    }
 }
