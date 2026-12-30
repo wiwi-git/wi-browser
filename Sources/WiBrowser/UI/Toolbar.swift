@@ -4,6 +4,7 @@ struct Toolbar: View {
     let browser: BrowserWindow
     let tab: Tab?
     @State private var text = ""
+    @State private var width = 1000.0
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -17,14 +18,15 @@ struct Toolbar: View {
             }
             HStack(spacing: 6) {
                 if let tab, tab.isGiven, let owner = tab.owner {
-                    Label("\(owner.label)에게 넘긴 탭", systemImage: "arrowshape.turn.up.right.fill").font(.caption).foregroundStyle(owner.color).fixedSize()
+                    Label("\(owner.label)에게 넘긴 탭", systemImage: "arrowshape.turn.up.right.fill")
+                        .labelStyle(Shortened(isShort: isNarrow)).font(.caption).foregroundStyle(owner.color).fixedSize()
                     Button("되찾기") { browser.takeBack(tab) }.controlSize(.small).hint("AI에게 넘긴 탭 되찾기")
                 }
                 if tab?.profile == .ai {
-                    Label("AI 프로필", systemImage: "sparkles").font(.caption).foregroundStyle(.purple)
+                    Label("AI 프로필", systemImage: "sparkles").labelStyle(Shortened(isShort: isNarrow)).font(.caption).foregroundStyle(.purple)
                 }
                 if tab?.shownURL?.isUnencrypted == true {
-                    Label("주의: 암호화 안 됨", systemImage: "lock.open.fill").font(.caption).foregroundStyle(.orange).fixedSize()
+                    Label("주의: 암호화 안 됨", systemImage: "lock.open.fill").labelStyle(Shortened(isShort: isTight)).font(.caption).foregroundStyle(.orange).fixedSize()
                         .hint(Self.unencrypted).accessibilityHint(Self.unencrypted)
                 }
                 TextField("검색 또는 주소 입력", text: $text)
@@ -50,10 +52,10 @@ struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
-            IconButton(
-                isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)", isEnabled: tab?.url?.recordable != nil
-            ) { browser.toggleBookmark() }
-            ExtensionsMenu(browser: browser)
+            if !isTight {
+                bookmark
+                ExtensionsMenu(browser: browser)
+            }
             if let tab, browser.agents.canGive(tab), !browser.receivers.isEmpty {
                 Menu { GiveButtons(browser: browser, tab: tab) } label: {
                     Image(systemName: "arrowshape.turn.up.right").frame(width: 20, height: 20)
@@ -64,22 +66,26 @@ struct Toolbar: View {
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 IconButton("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
-            IconButton("rectangle.split.2x1", browser.store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)") { browser.toggleSplit() }
-            IconButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
-            IconButton("speaker.wave.2", readingLabel, isEnabled: tab?.isBlank == false) { browser.readAloud() }
-            IconButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", isEnabled: tab?.isBlank == false) { browser.describeScreen() }
-            IconButton("captions.bubble", browser.store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)") { browser.toggleCaptions() }
-            // 늘 두면 버튼이 너무 많다. 소리가 나는 탭이나 작은 창이 떠 있을 때만 보인다.
-            if tab?.isPlayingSound == true && tab?.rules.belongsToUser == true || browser.store.floatingVideo.tab != nil {
-                IconButton("pip.enter", browser.store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)") { browser.toggleFloatingVideo() }
+            if isNarrow {
+                Menu {
+                    if isTight { bookmark }
+                    tools
+                    if isTight { Button("확장 프로그램…") { browser.openExtensions() } }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 20, height: 20)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .hint("더 보기").accessibilityLabel("더 보기")
+            } else {
+                tools
             }
-            IconButton("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
         // 사이드바를 접으면 창 버튼 자리를 비운다.
         .padding(.leading, browser.showsSidebar ? 12 : 84)
         .padding(.trailing, 12)
         .frame(height: 44)
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
         .background { TitleArea() }
         .onChange(of: tab?.id, initial: true) { text = tab?.shownURL?.absoluteString ?? "" }
         .onChange(of: tab?.shownURL) { if !focused { text = tab?.shownURL?.absoluteString ?? "" } }
@@ -88,6 +94,30 @@ struct Toolbar: View {
         .onChange(of: browser.suggestions.chosen) { browser.suggestions.announce() }
         .onChange(of: text) { suggest() }
         .onChange(of: focused) { suggest() }
+    }
+
+    /// 좁으면 주소창이 사라지지 않게 덜 쓰는 버튼을 메뉴로 옮긴다.
+    private var isNarrow: Bool { width < 760 }
+    private var isTight: Bool { width < 520 }
+
+    private var bookmark: some View {
+        ToolButton(
+            isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)", inMenu: isTight, isEnabled: tab?.url?.recordable != nil
+        ) { browser.toggleBookmark() }
+    }
+
+    @ViewBuilder private var tools: some View {
+        let store = browser.store, hasPage = tab?.isBlank == false
+        ToolButton("rectangle.split.2x1", store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)", inMenu: isNarrow) { browser.toggleSplit() }
+        ToolButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", inMenu: isNarrow, isEnabled: hasPage) { browser.toggleReader() }
+        ToolButton("speaker.wave.2", readingLabel, inMenu: isNarrow, isEnabled: hasPage) { browser.readAloud() }
+        ToolButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", inMenu: isNarrow, isEnabled: hasPage) { browser.describeScreen() }
+        ToolButton("captions.bubble", store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)", inMenu: isNarrow) { browser.toggleCaptions() }
+        // 늘 두면 버튼이 너무 많다. 소리가 나는 탭이나 작은 창이 떠 있을 때만 보인다.
+        if tab?.isPlayingSound == true && tab?.rules.belongsToUser == true || store.floatingVideo.tab != nil {
+            ToolButton("pip.enter", store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)", inMenu: isNarrow) { browser.toggleFloatingVideo() }
+        }
+        ToolButton("translate", "구글 번역 (⇧⌘L)", inMenu: isNarrow) { browser.toggleTranslator() }
     }
 
     private static let unencrypted = "주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요."
@@ -102,6 +132,42 @@ struct Toolbar: View {
     private func suggest() {
         guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
         browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
+    }
+}
+
+/// 도구 막대에서는 그림만, 메뉴 안에서는 이름까지 보인다.
+private struct ToolButton: View {
+    let icon: String
+    let label: String
+    let inMenu: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+
+    init(_ icon: String, _ label: String, inMenu: Bool, isEnabled: Bool = true, _ action: @escaping () -> Void) {
+        (self.icon, self.label, self.inMenu, self.isEnabled, self.action) = (icon, label, inMenu, isEnabled, action)
+    }
+
+    var body: some View {
+        if inMenu {
+            Button(label, systemImage: icon, action: action).disabled(!isEnabled)
+        } else {
+            IconButton(icon, label, isEnabled: isEnabled, action)
+        }
+    }
+}
+
+/// 좁으면 그림만 보인다. VoiceOver는 그대로 읽는다.
+private struct Shortened: LabelStyle {
+    let isShort: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if isShort {
+            configuration.icon.accessibilityLabel { _ in configuration.title }
+        } else {
+            HStack(spacing: 4) {
+                configuration.icon
+                configuration.title
+            }
+        }
     }
 }
 

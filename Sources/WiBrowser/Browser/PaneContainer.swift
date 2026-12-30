@@ -4,6 +4,8 @@ import WebKit
 /// 탭의 웹뷰를 모두 담는다. 보이는 탭은 하나나 둘이고, 나머지는 그 뒤에 겹쳐 둔다.
 final class PaneContainer: NSView {
     static let dividerWidth = 7.0
+    /// 한쪽이 이보다 좁으면 읽을 수 없다.
+    static let minimumWidth = 240.0
 
     /// 왼쪽부터 보일 웹뷰. 하나면 전체를 차지한다.
     private var panes: [NSView] = []
@@ -13,8 +15,8 @@ final class PaneContainer: NSView {
     /// 왼쪽 창이 차지하는 너비와, 창마다의 자리. 위에 덮는 화면도 같은 자리를 쓴다.
     static func frames(count: Int, ratio: Double, in size: CGSize) -> [CGRect] {
         guard count == 2 else { return [CGRect(origin: .zero, size: size)] }
-        let left = ((size.width - dividerWidth) * ratio).rounded()
-        let right = max(size.width - dividerWidth - left, 0)
+        let width = max(size.width - dividerWidth, 0), least = min(minimumWidth, width / 2)
+        let left = min(max(width * ratio, least), width - least).rounded(), right = width - left
         return [
             CGRect(x: 0, y: 0, width: left, height: size.height),
             CGRect(x: left + dividerWidth, y: 0, width: right, height: size.height),
@@ -51,8 +53,24 @@ final class PaneContainer: NSView {
 
 /// 두 화면 사이의 막대. 끌어서 너비를 바꾸고, 두 번 누르면 반으로 나눈다.
 final class PaneDivider: NSView {
+    private static let width = PaneContainer.dividerWidth
     var onDrag: (Double) -> Void = { _ in }
     var ratio = 0.5
+
+    /// 누른 곳과 막대 가운데의 차이. 두 번 눌러 반으로 나눴으면 손이 흔들려도 움직이지 않는다.
+    private var grip: Double?
+
+    /// 키보드로 창 전체를 다루는 설정이면 Tab으로 와서 화살표로 옮긴다.
+    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled && window?.currentEvent?.type == .keyDown }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { bounds.fill() }
+    override func keyDown(with event: NSEvent) {
+        switch event.specialKey {
+        case .leftArrow: _ = nudge(-0.05)
+        case .rightArrow: _ = nudge(0.05)
+        default: super.keyDown(with: event)
+        }
+    }
 
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -67,10 +85,14 @@ final class PaneDivider: NSView {
         NSBezierPath(roundedRect: NSRect(x: bounds.midX - 1.5, y: bounds.midY - 18, width: 3, height: 36), xRadius: 1.5, yRadius: 1.5).fill()
     }
 
-    override func mouseDown(with event: NSEvent) { if event.clickCount == 2 { onDrag(0.5) } }
+    override func mouseDown(with event: NSEvent) {
+        grip = event.clickCount == 1 ? convert(event.locationInWindow, from: nil).x - bounds.midX : nil
+        if event.clickCount == 2 { onDrag(0.5) }
+    }
     override func mouseDragged(with event: NSEvent) {
-        guard let area = superview, area.bounds.width > 0 else { return }
-        onDrag(area.convert(event.locationInWindow, from: nil).x / area.bounds.width)
+        guard let grip, let area = superview, area.bounds.width > Self.width else { return }
+        let middle = area.convert(event.locationInWindow, from: nil).x - grip
+        onDrag((middle - Self.width / 2) / (area.bounds.width - Self.width))
     }
 
     override func isAccessibilityElement() -> Bool { true }
@@ -81,6 +103,7 @@ final class PaneDivider: NSView {
     override func accessibilityPerformDecrement() -> Bool { nudge(-0.05) }
     private func nudge(_ step: Double) -> Bool {
         onDrag(ratio + step)
+        NSAccessibility.post(element: self, notification: .valueChanged)
         return true
     }
 }
