@@ -184,7 +184,7 @@ extension BrowserTests {
         await eventually("다시 묻는다") { !agents.approvals.pending.isEmpty }
         agents.approvals.answer(try #require(agents.approvals.pending.first).id, .deny)
         let refused = await call(router, session, "downloads", ["timeout": 5])
-        #expect(refused.text.contains("거절함 · file"), "\(refused.text)")
+        #expect(refused.text.contains("거절함 · report.csv"), "\(refused.text)")
         #expect(session.downloads.count == 1)
         withExtendedLifetime(server) {}
     }

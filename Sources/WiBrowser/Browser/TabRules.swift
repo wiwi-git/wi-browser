@@ -26,7 +26,7 @@ protocol TabRules: AnyObject {
     func allowsResubmission() -> Bool
     /// 웹이 아닌 주소. `clicked`는 링크를 눌러서 온 경우다.
     func openExternally(_ url: URL, clicked: Bool)
-    func allowsDownload(_ url: URL?) async -> Bool
+    func allowsDownload(_ name: String, from host: String) async -> Bool
     /// 허용한 다운로드를 WebKit이 시작했다. 파일은 아직 모른다.
     func downloadBegan()
     /// 허용한 다운로드의 파일이 정해졌다. 받지 못하고 끝난 것도 알린다.

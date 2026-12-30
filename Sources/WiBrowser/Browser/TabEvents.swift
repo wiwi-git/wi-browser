@@ -12,12 +12,21 @@ final class TabEvents: NSObject {
 
 // MARK: - 이동과 다운로드
 
+private extension URL {
+    /// 스크립트가 페이지 안에서 만든 자료의 주소.
+    var isMadeByPage: Bool { ["blob", "data"].contains(scheme?.lowercased() ?? "") }
+}
+
 extension TabEvents: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let tab = tab(webView), let url = action.request.url, tab.rules.allows(url) else { return .cancel }
         let isRepeat = [.reload, .backForward, .formResubmitted].contains(action.navigationType)
         if isRepeat, action.request.httpMethod == "POST", !tab.rules.allowsResubmission() { return .cancel }
-        if action.shouldPerformDownload { return await tab.rules.allowsDownload(url) ? .download : .cancel }
+        if action.shouldPerformDownload {
+            // 페이지가 만든 파일은 서버에 요청하지 않고, 주소에 이름도 없다. 이름을 아는 `Downloads`에서 묻는다.
+            if url.isMadeByPage { return .download }
+            return await tab.rules.allowsDownload(url.lastPathComponent, from: url.host() ?? "") ? .download : .cancel
+        }
         let clicked = action.navigationType == .linkActivated
         if tab.usesExtensionConfiguration, action.targetFrame?.isMainFrame != false, url.recordable != nil {
             // 확장의 페이지를 연 웹뷰로는 웹 주소를 열 수 없다.
@@ -39,11 +48,24 @@ extension TabEvents: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
         guard !response.canShowMIMEType || disposition.lowercased().hasPrefix("attachment") else { return .allow }
-        return await tab(webView)?.rules.allowsDownload(response.response.url) == true ? .download : .cancel
+        return await tab(webView)?.rules.allowsDownload(
+            response.response.suggestedFilename ?? "", from: response.response.url?.host() ?? "") == true ? .download : .cancel
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        start(download, in: webView)
+        guard navigationAction.request.url?.isMadeByPage == true else { return start(download, in: webView) }
+        let rules = tab(webView)?.rules, host = navigationAction.sourceFrame.securityOrigin.host
+        var hasBegun = false
+        store?.downloads.start(download, asking: { name in
+            guard await rules?.allowsDownload(name, from: host) == true else { return false }
+            rules?.downloadBegan()
+            hasBegun = true
+            return true
+        }) {
+            // 묻기 전에 실패한 것도 알린다.
+            if !hasBegun { rules?.downloadBegan() }
+            rules?.didStart($0)
+        }
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         start(download, in: webView)

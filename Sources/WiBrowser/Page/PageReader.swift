@@ -92,6 +92,23 @@ enum PageReader {
         return (point, placed)
     }
 
+    /// 글을 쓸 칸. 편집기는 본문을 그림처럼 그리고 숨긴 칸으로 글자를 받는다. 그 칸이 이미 키를 받고 있으면 누르지 않아도 쓸 수 있다.
+    static func field(_ ref: ElementRef, in page: Page) async throws -> (spot: Spot, takesKeys: Bool) {
+        do { return (try await locate(ref, in: page).spot, false) } catch let error as ToolError where error.code == "not_visible" {
+            guard try await takesKeys(ref, in: page) else {
+                throw ToolError("not_visible", "화면에 보이지 않는 칸입니다. 편집기라면 본문을 click_at으로 누른 뒤 다시 쓰세요.")
+            }
+            let (_, frame) = try await target(ref, in: page)
+            return (try await run(Spot.self, "__wi.locate(n)", ["n": ref.number], in: frame, of: page), true)
+        }
+    }
+
+    /// 지금 키를 누르면 바로 이 칸으로 들어가는지. 다른 프레임에 초점이 있으면 아니다.
+    static func takesKeys(_ ref: ElementRef, in page: Page) async throws -> Bool {
+        let (token, _) = try await target(ref, in: page), now = try? await focused(page)
+        return now?.document == token && now?.number == ref.number
+    }
+
     private struct Place: Decodable { var path: [Int]?; var token: String }
 
     private static func frame(at path: [Int], in page: Page) async throws -> WKFrameInfo? {

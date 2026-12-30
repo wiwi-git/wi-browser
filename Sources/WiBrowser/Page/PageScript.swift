@@ -149,6 +149,11 @@ enum PageScript {
       }
       if (node.nodeType !== 1 || /^(script|style|noscript|template|head|svg|option)$/.test(node.localName)) return;
       const style = getComputedStyle(node);
+      // 숨긴 파일 칸도 라벨이 보이면 사람이 쓸 수 있다.
+      if (node.type === 'file' && node.localName === 'input' && (style.display === 'none' || style.visibility !== 'visible') && [...node.labels].some(l => l.getClientRects().length && getComputedStyle(l).visibility === 'visible')) {
+        flush(); out.push({ k: 'e', n: numberOf(node), r: INPUTS.file, s: nameOf(node), x: stateOf(node), v: [...node.labels].some(inView) });
+        return;
+      }
       if (style.display === 'none' || node.getAttribute('aria-hidden') === 'true') return;
       const hidden = style.visibility !== 'visible';
       if (/^i?frame$/.test(node.localName)) {
@@ -182,8 +187,10 @@ enum PageScript {
   W.locate = n => {
     const el = elementOf(n);
     if (!el) return { error: 'stale_ref' };
-    const spot = () => {
-      const rects = [...el.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+    // 라벨을 누르면 칸이 눌린다. 라벨 안의 링크나 다른 버튼 위는 피한다.
+    const reaches = hit => contains(el, hit) || hit.closest?.('label')?.control === el && [el, null].includes(hit.closest('a[href],button,input,select,textarea,summary'));
+    const spot = on => {
+      const rects = [...on.getClientRects()].filter(r => r.width > 1 && r.height > 1);
       let by = null, seen = false;
       for (const r of rects) {
         const l = Math.max(r.left, 0), t = Math.max(r.top, 0), w = Math.min(r.right, innerWidth) - l, h = Math.min(r.bottom, innerHeight) - t;
@@ -191,15 +198,25 @@ enum PageScript {
         seen = true;
         for (const [fx, fy] of [[.5, .5], [.25, .5], [.75, .5], [.5, .25], [.5, .75], [.1, .5], [.9, .5]]) {
           const x = l + w * fx, y = t + h * fy, hit = deepElementAt(x, y);
-          if (hit && (contains(el, hit) || hit.closest?.('label')?.control === el)) return { x, y };
+          if (hit && reaches(hit)) return { x, y };
           by ||= hit;
         }
       }
       return seen ? { error: 'covered', by: describe(by) } : { error: rects.length ? 'offscreen' : 'not_visible' };
     };
-    let p = spot();
-    if (p.error === 'offscreen' || p.error === 'covered') { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = spot(); }
-    return { ...p, tag: el.localName, type: el.type || '', checked: !!el.checked, readonly: !!el.readOnly, secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(el) };
+    const reach = on => {
+      const p = spot(on);
+      if (p.error !== 'offscreen' && p.error !== 'covered') return p;
+      on.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      return spot(on);
+    };
+    let p = reach(el), on = el;
+    // 칸은 숨기고 라벨만 보이는 페이지가 많다. 사람처럼 라벨을 누른다.
+    if (p.error && p.error !== 'covered') for (const label of el.labels || []) {
+      const q = reach(label);
+      if (!q.error) { p = q; on = label; break; }
+    }
+    return { ...p, tag: el.localName, type: el.type || '', checked: !!el.checked, readonly: !!el.readOnly, secret: secret(el), disabled: !!el.disabled, editable: el.isContentEditable || /^(input|textarea)$/.test(el.localName) && !INPUTS[el.type], name: nameOf(el), box: boxOf(on) };
   };
   const boxOf = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
 

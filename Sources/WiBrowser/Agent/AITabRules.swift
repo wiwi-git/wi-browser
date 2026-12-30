@@ -46,14 +46,15 @@ final class AITabRules: TabRules {
     }
 
     /// 도구 결과는 답을 기다리지 않고, 답은 다음 결과에 실린다.
-    func allowsDownload(_ url: URL?) async -> Bool {
+    func allowsDownload(_ name: String, from host: String) async -> Bool {
         guard let agents, !session.isPaused else { return false }
-        let name = PolicyGate.oneLine(url?.lastPathComponent ?? "", 80), host = url?.host() ?? ""
+        var name = PolicyGate.oneLine(name, 80)
+        if ["", "/"].contains(name) { name = "이름을 알 수 없는 파일" }
         askingDownloads += 1
         defer { askingDownloads -= 1 }
         notices.append("다운로드는 사용자의 승인을 기다리는 중입니다: \(name)")
         let answer = await agents.approvals.ask(
-            "\(session.label)이(가) \(host)에서 파일을 받으려고 합니다", detail: name, session: session)
+            "\(session.label)이(가) \(host.isEmpty ? "이 페이지" : host)에서 파일을 받으려고 합니다", detail: name, session: session)
         notices.append(answer == .allow ? "사용자가 다운로드를 허용했습니다. downloads로 기다리세요: \(name)" : "사용자가 다운로드를 허용하지 않았습니다: \(name)")
         if answer == .allow { allowedDownloads.append(.now) } else { session.missed(download: "\(answer == .deny ? "사용자가 거절함" : "사용자가 답하지 않음") · \(name)") }
         return answer == .allow

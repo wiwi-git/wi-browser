@@ -23,12 +23,18 @@ final class Downloads: NSObject {
     private(set) var items: [DownloadItem] = []
     @ObservationIgnored private var active: [ObjectIdentifier: DownloadItem] = [:]
     @ObservationIgnored private var waiting: [ObjectIdentifier: (DownloadItem) -> Void] = [:]
+    /// 사용자가 거절해 스스로 그만둔 다운로드. 실패로 알리지 않는다.
+    @ObservationIgnored private var refused: Set<ObjectIdentifier> = []
+    /// 이름을 안 뒤에 허락을 받아야 하는 다운로드.
+    @ObservationIgnored private var asking: [ObjectIdentifier: (String) async -> Bool] = [:]
     private let folder: URL
 
     init(folder: String) { self.folder = URL(filePath: folder, directoryHint: .isDirectory) }
 
     /// 저장할 파일이 정해지거나 그 전에 실패하면 `onItem`을 한 번 부른다.
-    func start(_ download: WKDownload, onItem: @escaping (DownloadItem) -> Void) {
+    /// `ask`를 주면 저장하기 전에 파일 이름으로 묻고, 거절하면 아무것도 남기지 않는다.
+    func start(_ download: WKDownload, asking ask: ((String) async -> Bool)? = nil, onItem: @escaping (DownloadItem) -> Void) {
+        asking[ObjectIdentifier(download)] = ask
         waiting[ObjectIdentifier(download)] = onItem
         download.delegate = self
     }
@@ -54,6 +60,11 @@ extension Downloads: WKDownloadDelegate {
     func download(
         _ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String
     ) async -> URL? {
+        if let ask = asking.removeValue(forKey: ObjectIdentifier(download)), await !ask(suggestedFilename) {
+            waiting[ObjectIdentifier(download)] = nil
+            refused.insert(ObjectIdentifier(download))
+            return nil
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = Self.destination(for: suggestedFilename, in: folder)
         let item = DownloadItem(name: file.lastPathComponent, file: file)
@@ -81,6 +92,8 @@ extension Downloads: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        asking[ObjectIdentifier(download)] = nil
+        if refused.remove(ObjectIdentifier(download)) != nil { return }
         // 저장할 곳을 정하기 전에 실패하면 항목이 없으므로 만들어서 알린다.
         let item = active.removeValue(forKey: ObjectIdentifier(download)) ?? {
             let name = download.originalRequest?.url?.lastPathComponent ?? "다운로드"

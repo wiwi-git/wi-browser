@@ -22,7 +22,7 @@ final class UserTabRules: TabRules {
         if clicked, scheme != "file", scheme != "javascript" { NSWorkspace.shared.open(url) }
     }
 
-    func allowsDownload(_ url: URL?) async -> Bool { true }
+    func allowsDownload(_ name: String, from host: String) async -> Bool { true }
     func downloadBegan() {}
     func didStart(_ download: DownloadItem) {}
 

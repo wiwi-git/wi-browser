@@ -174,6 +174,18 @@ struct ToolCall {
         }
     }
 
+    /// 보이지 않지만 이미 키를 받고 있는 칸에 쓴다. 누르지 않는 것만 다르고 권한 검사는 같다.
+    func writeFocused(_ text: String, into ref: ElementRef, append: Bool, in tab: Tab) async throws {
+        let permit = try await authorize(tab) { try await PageReader.focused(tab.page) }
+        try await perform(on: tab) {
+            // 승인을 기다리는 사이 다른 칸으로 옮겨 갔을 수 있다.
+            guard try await PageReader.takesKeys(ref, in: tab.page), permit.covers([try await PageReader.focused(tab.page)]) else {
+                throw ToolError("no_focus", "그사이 다른 칸이 선택되어 쓰지 않았습니다. snapshot을 다시 확인하세요.")
+            }
+            try InputDriver.insert(text, replacing: !append, with: permit)
+        }
+    }
+
     /// 글을 쓸 수 있는 칸인지 본다. 읽기 전용 칸은 선택은 되지만 글이 들어가지 않는다.
     func checkWritable(_ spot: PageReader.Spot) throws {
         guard spot.editable == true, spot.disabled != true, spot.readonly != true else {
