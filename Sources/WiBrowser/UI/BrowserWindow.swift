@@ -46,6 +46,8 @@ final class BrowserWindow: NSObject {
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
     var notice: Notice?
     @ObservationIgnored let autoScroll = AutoScroll()
+    /// 시험에서 바꾼다.
+    var defaultBrowser = DefaultBrowser()
     var findText = ""
     var findMissed = false
     /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
@@ -119,24 +121,16 @@ final class BrowserWindow: NSObject {
 
     /// 바꿀지는 macOS가 사용자에게 다시 묻는다.
     @objc func becomeDefault() {
+        defaultBrowser.refresh()
+        guard !defaultBrowser.isDefault else { return notice = Notice("이미 기본 브라우저입니다.") }
+        guard defaultBrowser.isSupported else { return notice = Notice("개발용 앱은 기본 브라우저로 쓸 수 없습니다. 설치한 앱에서 바꿔 주세요.") }
+        guard !defaultBrowser.isAsking else { return }
         Task {
-            let app = Bundle.main.bundleURL, schemes = ["http", "https"]
-            /// 아직 다른 앱이 여는 주소.
-            func others() -> [String] {
-                schemes.filter {
-                    NSWorkspace.shared.urlForApplication(toOpen: URL(string: "\($0)://example.com")!)?.standardizedFileURL != app.standardizedFileURL
-                }
+            notice = switch await defaultBrowser.become() {
+            case .done: Notice("기본 브라우저로 정했습니다.")
+            case .refused: Notice("기본 브라우저를 바꾸지 않았습니다.")
+            case .partly: Notice("일부 주소는 아직 다른 앱이 엽니다. 다시 한번 눌러 주세요.")
             }
-            if others().isEmpty { return notice = Notice("이미 기본 브라우저입니다.") }
-            guard Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") != nil else {
-                return notice = Notice("개발용 앱은 기본 브라우저로 쓸 수 없습니다. 설치한 앱에서 바꿔 주세요.")
-            }
-            for scheme in others() { try? await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: scheme) }
-            // 하나만 바뀌었을 수 있으므로 실제로 어떻게 됐는지 보고 알린다.
-            let left = others()
-            notice = Notice(
-                left.isEmpty ? "기본 브라우저로 정했습니다."
-                    : left == schemes ? "기본 브라우저를 바꾸지 않았습니다." : "\(left[0]) 주소는 아직 다른 앱이 엽니다. 다시 한번 눌러 주세요.")
         }
     }
 

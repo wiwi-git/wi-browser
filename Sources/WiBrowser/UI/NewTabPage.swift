@@ -20,6 +20,7 @@ struct NewTabPage: View {
                 GeometryReader { area in
                     ScrollView {
                         VStack(spacing: 0) {
+                            DefaultBrowserHint(browser: browser)
                             Spacer(minLength: 24)
                             search.zIndex(1)
                             Spacer(minLength: 32)
@@ -32,6 +33,9 @@ struct NewTabPage: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        // 시스템 설정에서 바꾸고 돌아올 수도 있다.
+        .onAppear { browser.defaultBrowser.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in browser.defaultBrowser.refresh() }
         .task {
             // 앞의 새 탭 화면이 사라지면서 커서를 거둬 가므로, 그 뒤에 가져온다.
             try? await Task.sleep(for: .milliseconds(50))
