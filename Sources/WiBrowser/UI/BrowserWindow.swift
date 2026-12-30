@@ -352,7 +352,7 @@ final class BrowserWindow: NSObject {
                 // 페이지가 쓰지 않은 AI의 키를 WebKit이 돌려보낸 것. 주소창 등 다른 칸에 들어가지 않게 버린다.
                 if event.type == .keyDown || event.type == .keyUp, InputDriver.isOurs(event) { return true }
                 guard let self else { return false }
-                if self.scrollsByMouse(event) { return true }
+                if self.scrollsByMouse(event) || self.goesByMouse(event) { return true }
                 guard ![.rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel].contains(event.type) else { return false }
                 if event.type != .keyUp { self.hints.hide() }
                 if self.isExtraClick(event) { return true }
@@ -362,6 +362,19 @@ final class BrowserWindow: NSObject {
                 return false
             } ? nil : event
         }
+    }
+
+    /// 마우스 옆의 뒤로, 앞으로 버튼. 맥의 WebKit은 처리하지 않는다. 나눈 화면에서는 마우스가 있는 쪽이 움직인다.
+    private func goesByMouse(_ event: NSEvent) -> Bool {
+        let isBack = event.buttonNumber(is: 3)
+        guard event.window === window, isBack || event.buttonNumber(is: 4) else { return false }
+        // 놓는 것도 페이지에 보내지 않는다.
+        guard event.type == .otherMouseDown, window.attachedSheet == nil else { return true }
+        hints.hide()
+        chooseSide(event)
+        noticeUser(event)
+        if isBack { back() } else { forward() }
+        return true
     }
 
     private func scrollsByMouse(_ event: NSEvent) -> Bool {
@@ -394,7 +407,7 @@ final class BrowserWindow: NSObject {
     private func target(of event: NSEvent) -> NSView? {
         guard event.window === window else { return nil }
         return switch event.type {
-        case .leftMouseDown, .rightMouseDown: window.contentView?.superview?.hitTest(event.locationInWindow)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown: window.contentView?.superview?.hitTest(event.locationInWindow)
         case .keyDown: event.modifierFlags.contains(.command) ? nil : window.firstResponder as? NSView
         default: nil
         }

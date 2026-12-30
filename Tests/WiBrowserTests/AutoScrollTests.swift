@@ -20,15 +20,7 @@ extension BrowserTests {
         /// 페이지의 위에서 `y`만큼 내려온 곳에 보낸다.
         func send(_ type: NSEvent.EventType, y: Double) throws {
             let view = tab.webView, place = view.convert(NSPoint(x: 200, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
-            let event = try #require(NSEvent.mouseEvent(
-                with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: browser.window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            guard type == .otherMouseDown || type == .otherMouseUp else { return NSApp.sendEvent(event) }
-            let button = try #require(event.cgEvent)
-            button.setIntegerValueField(.mouseEventButtonNumber, value: 2)
-            let middle = try #require(NSEvent(cgEvent: button))
-            try #require(middle.buttonNumber == 2 && middle.window === browser.window && abs(middle.locationInWindow.y - place.y) < 1)
-            NSApp.sendEvent(middle)
+            NSApp.sendEvent(try mouse(type, button: type == .otherMouseDown || type == .otherMouseUp ? 2 : 0, at: place))
         }
         func top() async -> Double { (try? await tab.webView.evaluateJavaScript("scrollY") as? Double) ?? -1 }
         func moves(_ isRight: (Double) -> Bool) async throws -> Bool {

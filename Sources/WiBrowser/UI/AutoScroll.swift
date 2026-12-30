@@ -161,7 +161,7 @@ final class AutoScroll {
     }
 }
 
-private extension NSEvent {
+extension NSEvent {
     /// 마우스가 아닌 입력에 `buttonNumber`를 물으면 오류가 난다.
     func buttonNumber(is number: Int) -> Bool { (type == .otherMouseDown || type == .otherMouseUp) && buttonNumber == number }
 }
