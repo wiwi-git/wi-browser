@@ -123,7 +123,11 @@ struct ToolCall {
     /// 사이트가 만든 메뉴를 연다. 맥의 메뉴는 뜨지 않는다.
     func rightPress(_ ref: ElementRef, with permit: Authorization) async throws {
         let (points, permit) = try await aim(with: permit) { try await spot(ref, in: permit.tab) }
-        try await InputDriver.rightClick(at: points[0], with: permit)
+        let page = permit.tab.page
+        await PageReader.blockMenu(true, in: page)
+        let result = await Result { try await InputDriver.rightClick(at: points[0], with: permit) { await PageReader.hasReleased(page) } }
+        await PageReader.blockMenu(false, in: page)
+        try result.get()
     }
 
     func spot(_ ref: ElementRef, in tab: Tab) async throws -> (points: [CGPoint], box: CGRect?) {

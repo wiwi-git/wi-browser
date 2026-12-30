@@ -374,6 +374,16 @@ enum PageScript {
     visit(document);
     return found;
   };
+  // AI의 오른쪽 클릭에는 맥의 메뉴를 열지 않는다. 취소된 사건을 무시하는 페이지가 있어, 페이지가 다 본 뒤에 취소한다.
+  // 맨 바깥에서 취소하되, 페이지가 도중에 전달을 끊으면(cancelBubble) 그 자리에서 취소한다.
+  let blocksMenu = null, released = false;
+  addEventListener('contextmenu', e => {
+    if (!blocksMenu || !e.isTrusted) return;
+    for (const node of e.composedPath()) node.addEventListener('contextmenu', e => { if (node === window || e.cancelBubble) e.preventDefault(); }, { signal: blocksMenu.signal });
+  }, true);
+  addEventListener('mouseup', e => { if (e.isTrusted && e.button === 2) released = true; }, true);
+  W.blockMenu = on => { blocksMenu?.abort(); blocksMenu = on ? new AbortController() : null; released = false; return true; };
+  W.hasReleased = () => released;
   W.hasFocus = n => { const el = elementOf(n), a = activeElement(); return !!el && !!a && contains(el, a); };
 
   const announce = () => webkit.messageHandlers.wi.postMessage(W.token);

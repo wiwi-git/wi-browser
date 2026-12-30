@@ -298,6 +298,17 @@ enum PageReader {
         return frame?.securityOrigin.host ?? page.webView.url?.host() ?? ""
     }
 
+    /// 페이지가 오른쪽 단추를 뗀 것을 받았는지.
+    static func hasReleased(_ page: Page) async -> Bool {
+        for frame in everyFrame(of: page) where (try? await run(Bool.self, "__wi.hasReleased()", in: frame, of: page)) == true { return true }
+        return false
+    }
+    /// AI가 오른쪽 클릭을 하는 동안 맥의 메뉴를 막는다. 사용자의 오른쪽 클릭은 그대로 둔다.
+    static func blockMenu(_ on: Bool, in page: Page) async {
+        for frame in everyFrame(of: page) { _ = try? await run(Bool.self, "__wi.blockMenu(on)", ["on": on], in: frame, of: page) }
+    }
+    private static func everyFrame(of page: Page) -> [WKFrameInfo?] { [nil] + page.frames.values.filter { !$0.isMainFrame } }
+
     static func hasFocus(_ ref: ElementRef, in page: Page) async throws -> Bool {
         let (_, frame) = try await target(ref, in: page)
         return try await run(Bool.self, "__wi.hasFocus(n)", ["n": ref.number], in: frame, of: page)

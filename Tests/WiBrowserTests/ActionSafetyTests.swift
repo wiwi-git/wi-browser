@@ -45,6 +45,30 @@ extension BrowserTests {
         Issue.record("누르지 않았다")
     }
 
+    @Test func 메뉴가_늦게_닫혀도_다음_클릭이_제자리에_간다() async throws {
+        let session = trusted(7)
+        // 느린 페이지. 단추를 뗀 것이 메뉴가 닫히기 전에 닿으면 WebKit이 버리고, 손잡이가 마우스를 계속 붙잡는다.
+        let (router, page, _) = try await open("""
+            <style>.k{width:200px;height:40px;background:#ddd;margin:4px}</style>
+            <div class=k id=knob role=button>손잡이</div><div class=k id=own role=button>사이트 메뉴</div><label>이름 <input id=name></label>
+            <iframe id=f width=300 height=80 srcdoc="<div id=in role=button style='width:200px;height:40px;background:#ddd'>안쪽</div>"></iframe>
+            <script>const slow = () => { const t = performance.now(); while (performance.now() - t < 150); };
+            window.ups = []; window.seen = null;
+            const hold = d => { for (const k of d.querySelectorAll('[role=button]')) { k.onpointerdown = e => k.setPointerCapture(e.pointerId); k.onpointerup = e => ups.push(k.id + e.button); k.oncontextmenu = e => { slow(); seen = e.defaultPrevented; if (k.id === 'own') e.preventDefault(); if (k.id !== 'in') e.stopPropagation(); }; } };
+            hold(document); f.onload = () => hold(f.contentDocument); if (f.contentDocument.getElementById('in')) hold(f.contentDocument);</script>
+            """, session)
+        let name = try ref(page, "이름")
+        for (button, id) in [("손잡이", "knob"), ("사이트 메뉴", "own"), ("안쪽", "in")] {
+            _ = try await script(session, "document.activeElement.blur(); ups.length = 0; return 1")
+            let start = ContinuousClock.now
+            _ = await call(router, session, "click", ["ref": try ref(page, button), "button": "right"])
+            #expect(ContinuousClock.now - start < .seconds(2.5), "오지 않을 메뉴를 기다리지 않는다")
+            #expect(try await script(session, "return seen") == "0", "페이지가 볼 때는 아직 취소되지 않았다")
+            let typed = await call(router, session, "type", ["ref": name, "text": id])
+            #expect(try await script(session, "return ups.join() + ' ' + document.getElementById('name').value") == "\(id)2 \(id)", "\(typed.text)")
+        }
+    }
+
     @Test func 끌기로_버튼을_누를_수_없다() async throws {
         let session = trusted(7)
         let (router, page, _) = try await open("""

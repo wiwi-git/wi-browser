@@ -19,5 +19,6 @@ let from = null;
 $('knob').onpointerdown = e => { from = e.clientX; $('knob').setPointerCapture(e.pointerId); };
 $('knob').onpointerup = e => { if (from !== null) log('slide', e, Math.round(e.clientX - from) > 50 ? '멀리' : '조금'); from = null; };
 $('card').oncontextmenu = e => { e.preventDefault(); log('menu', e, '사이트'); };
-$('knob').oncontextmenu = e => log('menu', e, '기본');
+// 전달을 끊어도 맥의 메뉴가 뜨지 않아야 한다.
+$('knob').oncontextmenu = e => { e.stopPropagation(); log('menu', e, '기본'); };
 </script></body></html>

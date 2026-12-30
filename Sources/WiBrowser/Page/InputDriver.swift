@@ -22,13 +22,24 @@ enum InputDriver {
         try await Task.sleep(for: .milliseconds(40))
     }
 
-    static func rightClick(at css: CGPoint, with permit: some InputPermit) async throws {
+    /// 맥의 메뉴가 떠 있는 동안 단추를 떼면 WebKit이 그것을 버린다. 그러면 누른 요소가 마우스를 계속 붙잡아 다음 클릭이 그리로 간다.
+    /// 메뉴가 언제 닫힐지는 맥이 바쁜 정도에 달렸으므로, 페이지가 받았는지 `hasReleased`로 묻고 받을 때까지 다시 뗀다.
+    static func rightClick(at css: CGPoint, with permit: some InputPermit, hasReleased: @escaping @MainActor () async -> Bool) async throws {
         let webView = permit.webView
         guard webView is PageView else { throw ToolError("input_failed", "이 탭에서는 오른쪽 클릭을 할 수 없습니다.") }
         try hover(at: css, with: permit)
         try send(.rightMouseDown, at: css, to: webView, count: 1)
-        try? await Task.sleep(for: .milliseconds(30))
-        try send(.rightMouseUp, at: css, to: webView, count: 1)
+        // 도중에 멈춰도 단추를 누른 채로 두지 않게, 취소되지 않는 곳에서 끝낸다.
+        try await Task { @MainActor in
+            for _ in 0..<10 {
+                try await Task.sleep(for: .milliseconds(30))
+                try send(.rightMouseUp, at: css, to: webView, count: 1)
+                for _ in 0..<6 {
+                    if await hasReleased() { return }
+                    try await Task.sleep(for: .milliseconds(30))
+                }
+            }
+        }.value
     }
 
     /// 눌러서 옮긴 뒤 놓는다. 도중에 멈추면 처음 자리로 되돌리고, 단추는 페이지 밖에서 뗀다.
