@@ -9,25 +9,31 @@ final class SiteZoom {
     private var zooms: [String: Double]
     private let file: PrivateFile<[String: Double]>
 
-    init(paths: AppPaths) {
+    private let preferences: Preferences
+
+    init(paths: AppPaths, preferences: Preferences) {
+        self.preferences = preferences
         file = PrivateFile(path: paths.siteZoom, paths: paths)
         zooms = (file.read() ?? [:]).filter { (Self.steps.first!...Self.steps.last!).contains($0.value) }
     }
 
-    func zoom(for url: URL?) -> Double { Self.site(url).flatMap { zooms[$0] } ?? 1 }
+    func zoom(for url: URL?) -> Double { Self.site(url).flatMap { zooms[$0] } ?? preferences.values.zoom }
+    /// 기본 배율을 바꾼 뒤, 따로 정하지 않은 사이트에 적용한다.
+    func refresh(_ tabs: [Tab]) { for tab in tabs where tab.rules.belongsToUser { tab.webView.pageZoom = zoom(for: tab.webView.url) } }
 
     /// 한 단계 키우거나 줄인다. nil이면 기본 배율로 돌린다. 같은 사이트를 연 다른 탭도 함께 바꾼다.
     func step(_ step: Int?, in tab: Tab, of tabs: [Tab]) {
-        let now = tab.webView.pageZoom
+        // AI의 탭은 늘 1에서 시작한다.
+        let now = tab.webView.pageZoom, base = tab.rules.belongsToUser ? preferences.values.zoom : 1
         let zoom = switch step {
-        case nil: 1.0
+        case nil: base
         case .some(1...): Self.steps.first { $0 > now + 0.01 } ?? now
         default: Self.steps.last { $0 < now - 0.01 } ?? now
         }
         tab.webView.pageZoom = zoom
         // AI의 탭은 그때만 바꾼다. 사용자의 설정이 아니다.
         guard tab.rules.belongsToUser, let site = Self.site(tab.webView.url) else { return }
-        zooms[site] = zoom == 1 ? nil : zoom
+        zooms[site] = zoom == base ? nil : zoom
         file.write(zooms)
         for other in tabs where other.rules.belongsToUser && Self.site(other.webView.url) == site { other.webView.pageZoom = zoom }
     }

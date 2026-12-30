@@ -8,12 +8,14 @@ struct ClosedTabs {
         let group: SavedGroup?
         let index: Int
     }
+    /// 새 탭으로 시작하면 지난 탭이 모두 여기로 온다.
+    private static let limit = 200
     private var items: [Item] = []
     var isEmpty: Bool { items.isEmpty }
 
     mutating func add(_ item: Item) {
         items.append(item)
-        if items.count > 25 { items.removeFirst() }
+        if items.count > Self.limit { items.removeFirst() }
     }
     mutating func takeLast() -> Item? { items.popLast() }
     mutating func forget(_ url: URL) { items.removeAll { $0.tab.url?.recordable == url } }

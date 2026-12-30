@@ -123,7 +123,7 @@ struct Toolbar: View {
     /// 사용자가 쓴 글에만 제안한다. 앱이 채운 주소에는 띄우지 않는다.
     private func suggest() {
         guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
-        browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
+        browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks, uses: browser.store.preferences.values))
     }
 }
 

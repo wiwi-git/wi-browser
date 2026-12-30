@@ -29,9 +29,18 @@ final class Downloads: NSObject {
     @ObservationIgnored private var refused: Set<ObjectIdentifier> = []
     /// 이름을 안 뒤에 허락을 받아야 하는 다운로드.
     @ObservationIgnored private var asking: [ObjectIdentifier: (String) async -> Bool] = [:]
-    private let folder: URL
+    private let standard: URL
+    private let chosen: () -> String?
+    /// 고른 폴더가 없어졌거나 뽑은 디스크에 있으면 "다운로드" 폴더에 받는다.
+    var folder: URL {
+        if let chosen = chosen(), FileManager.default.isWritableFile(atPath: chosen) { return URL(filePath: chosen, directoryHint: .isDirectory) }
+        return standard
+    }
 
-    init(folder: String) { self.folder = URL(filePath: folder, directoryHint: .isDirectory) }
+    init(folder: String, chosen: @escaping () -> String? = { nil }) {
+        standard = URL(filePath: folder, directoryHint: .isDirectory)
+        self.chosen = chosen
+    }
 
     /// 저장할 파일이 정해지거나 그 전에 실패하면 `onItem`을 한 번 부른다.
     /// `ask`를 주면 저장하기 전에 파일 이름으로 묻고, 거절하면 아무것도 남기지 않는다.

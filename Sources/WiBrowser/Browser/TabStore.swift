@@ -34,6 +34,7 @@ final class TabStore {
     let captions: LiveCaptions
     let floatingVideo = FloatingVideo()
     @ObservationIgnored let siteZoom: SiteZoom
+    let preferences: Preferences
     let extensions: Extensions
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
@@ -56,13 +57,15 @@ final class TabStore {
 
     init(paths: AppPaths = AppPaths()) {
         self.paths = paths
-        downloads = Downloads(folder: paths.downloads)
+        let preferences = Preferences(paths: paths)
+        self.preferences = preferences
+        downloads = Downloads(folder: paths.downloads) { preferences.values.downloadFolder }
         history = History(paths: paths)
         bookmarks = Bookmarks(paths: paths)
         readAloud = ReadAloud(paths: paths)
         reader = Reader(paths: paths)
         captions = LiveCaptions(paths: paths)
-        siteZoom = SiteZoom(paths: paths)
+        siteZoom = SiteZoom(paths: paths, preferences: preferences)
         archive = PrivateFile(path: paths.tabs, paths: paths)
         extensions = Extensions(paths: paths)
         let personal = Profile.personal.configuration(paths), ai = Profile.ai.configuration(paths)
@@ -132,6 +135,15 @@ final class TabStore {
         history.removeAll()
         siteZoom.removeAll()
         closed.removeAll()
+    }
+    /// 사이트가 이 맥에 남긴 쿠키와 저장 공간을 지운다. 로그인도 풀린다.
+    func clearSites(_ profile: Profile) async {
+        await configurations[profile]?.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
+    func setZoom(_ zoom: Double) {
+        preferences.set(\.zoom, zoom)
+        siteZoom.refresh(tabs)
+        reader.refresh(tabs)
     }
     /// 한 페이지의 기록을 지운다. 닫은 탭으로도 다시 열리지 않게 한다.
     func forget(_ url: URL) {
@@ -357,7 +369,7 @@ final class TabStore {
     /// 사용자의 탭이 새 주소를 다 열었으면 방문 기록에 남긴다. 문서를 새로 열지 않고 주소만 바꾸는 사이트도 남는다.
     private func recordVisit(_ webView: WKWebView?) {
         guard let webView, !webView.isLoading, let url = webView.url, let tab = tab(for: webView),
-            tab.rules.belongsToUser, tab.loadError == nil
+            preferences.values.keepsHistory, tab.rules.belongsToUser, tab.loadError == nil
         else { return }
         if tab.recordedURL == url { return history.retitle(url, webView.title ?? "") }
         tab.recordedURL = url
@@ -391,15 +403,21 @@ final class TabStore {
         if let saved = archive.read() {
             // 그사이 사용자가 만든 묶음은 남긴다.
             groups += (saved.groups ?? []).map(TabGroup.init)
-            for item in saved.tabs {
+            // 새 탭으로 시작하면 지난 탭은 닫은 탭으로 둔다. 보던 탭이 가장 먼저 되살아난다.
+            let startsFresh = preferences.values.startsFresh
+            let left = saved.tabs.enumerated().filter { startsFresh && $0.element.isPinned != true }
+            for (index, tab) in left.filter({ $0.offset != saved.selected }) + left.filter({ $0.offset == saved.selected }) where tab.url != nil {
+                closed.add(.init(tab: tab, group: saved.groups?.first { $0.id == tab.group }, index: index))
+            }
+            for item in saved.tabs where !startsFresh || item.isPinned == true {
                 let tab = attach(configurations[item.profile]!, item.profile, userRules)
                 tab.restore(item)
                 tab.group = groups.first { $0.id == item.group }
             }
             dropEmptyGroups()
-            if isFirst, !tabs.isEmpty { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
+            if isFirst, !tabs.isEmpty, !startsFresh { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
         }
-        if tabs.isEmpty { open(nil, select: true) }
+        if selected == nil { open(nil, select: true) }
         // 앱을 켤 때 생긴 탭은 알리지 않는다.
         justOpened = nil
     }

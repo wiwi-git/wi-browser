@@ -49,8 +49,8 @@ struct NewTabPage: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84).accessibilityHidden(true)
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Google 검색 또는 주소 입력", text: $text)
-                    .textFieldStyle(.plain).font(.title3).focused($focused).accessibilityLabel("Google 검색 또는 주소")
+                TextField("\(store.preferences.values.search.name) 검색 또는 주소 입력", text: $text)
+                    .textFieldStyle(.plain).font(.title3).focused($focused).accessibilityLabel("\(store.preferences.values.search.name) 검색 또는 주소")
                     .onSubmit { open(suggestions.choice?.url.absoluteString ?? text) }
                     .onKeyPress(.downArrow) { suggestions.move(1) ? .handled : .ignored }
                     .onKeyPress(.upArrow) { suggestions.move(-1) ? .handled : .ignored }
@@ -66,7 +66,7 @@ struct NewTabPage: View {
         }
         .frame(maxWidth: 580)
         .onChange(of: suggestions.chosen) { suggestions.announce() }
-        .onChange(of: text) { suggestions.show(Suggestion.find(text, history: store.history, bookmarks: store.bookmarks)) }
+        .onChange(of: text) { suggestions.show(Suggestion.find(text, history: store.history, bookmarks: store.bookmarks, uses: store.preferences.values)) }
     }
 
     @ViewBuilder private var bookmarks: some View {

@@ -99,6 +99,7 @@ final class LiveCaptions {
     }
     func canResize(_ step: Int) -> Bool { Self.sizes.indices.contains(sizeIndex + step) }
     func resize(_ step: Int) { if canResize(step) { save(.init(language: settings.language, size: Self.sizes[sizeIndex + step])) } }
+    func setSize(_ size: Double) { save(.init(language: settings.language, size: size)) }
     private var sizeIndex: Int { Self.sizes.lastIndex { $0 <= settings.size } ?? 0 }
     private func save(_ new: Settings) {
         settings = new

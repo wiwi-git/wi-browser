@@ -33,6 +33,7 @@ public struct AppPaths: Sendable {
     public var captions: String { support + "/captions.json" }
     public var reader: String { support + "/reader.json" }
     public var siteZoom: String { support + "/site-zoom.json" }
+    public var preferences: String { support + "/preferences.json" }
     public var history: String { support + "/history.json" }
     public var bookmarks: String { support + "/bookmarks.json" }
 

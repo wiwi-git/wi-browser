@@ -132,10 +132,10 @@ extension BrowserTests {
         await eventually("다른 사이트") { tab.webView.url?.host() == "localhost" && !tab.isLoading }
         #expect(tab.webView.pageZoom == 1)
         _ = await open(server.url("/b"), "나")
-        #expect(tab.webView.pageZoom == zoom && SiteZoom(paths: paths).zoom(for: tab.url) == zoom)
+        #expect(tab.webView.pageZoom == zoom && SiteZoom(paths: paths, preferences: store.preferences).zoom(for: tab.url) == zoom)
         browser.zoomOut()
         browser.zoomOut()
-        #expect(tab.webView.pageZoom == 1 && SiteZoom(paths: paths).zoom(for: tab.url) == 1)
+        #expect(tab.webView.pageZoom == 1 && SiteZoom(paths: paths, preferences: store.preferences).zoom(for: tab.url) == 1)
         // 끝까지 키웠다가 그만큼 줄이면 처음으로 돌아온다.
         for _ in 0..<7 { browser.zoomIn() }
         browser.zoomIn()
@@ -145,7 +145,7 @@ extension BrowserTests {
         // 간 곳이 드러나므로 방문 기록과 함께 지운다.
         browser.zoomIn()
         store.clearHistory()
-        #expect(store.history.visits.isEmpty && SiteZoom(paths: paths).zoom(for: tab.url) == 1)
+        #expect(store.history.visits.isEmpty && SiteZoom(paths: paths, preferences: store.preferences).zoom(for: tab.url) == 1)
     }
 
     @Test func 다른_탭에서_확대해도_크게_보는_글자는_그대로다() async throws {
