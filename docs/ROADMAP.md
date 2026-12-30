@@ -54,7 +54,8 @@
 - [x] (2026-12-29) Claude Desktop, Claude Code, Codex 연결 버튼 (백업 후 수정, 되돌리기). 실제 설정의 복사본으로 시험함
 - [ ] 실제 설정에 연결 버튼을 눌러 세 앱에서 써 봄 (사용자)
 - [x] (2026-12-29) 서명과 업데이트 방법: `scripts/release.sh --install`
-- [ ] 공증. Developer ID 인증서가 있어야 하고, 다른 사람에게 나눠 줄 때만 필요하다. 스크립트에 단계는 있으나 돌려 보지 못했다
+- [x] (2026-12-31) Developer ID 서명과 공증. Xcode의 Archive와 `xcodebuild -exportArchive`로 받아 첫 배포판 [v0.1.0](https://github.com/wiwi-git/wi-browser/releases/tag/v0.1.0)을 올림. `scripts/release.sh`의 공증 단계는 아직 돌려 보지 못했다
+- [ ] 패스키 로그인. Apple에 웹 브라우저 권한(`com.apple.developer.web-browser.public-key-credential`)을 신청해야 한다 (사용자)
 - [x] (2026-12-29) 종료 후 남는 프로세스 없음 (`scripts/e2e.py --exit`)
 
 ## 5단계: 조작 넓히기

@@ -11,6 +11,10 @@ AI와 사용자가 같은 화면을 보며 함께 쓰는 맥 네이티브 웹브
 
 ## 설치와 업데이트
 
+[릴리스](https://github.com/wiwi-git/wi-browser/releases)에서 압축 파일을 받아 풀고, `WiBrowser.app`을 응용 프로그램 폴더로 옮긴다. macOS 26 이상, 애플 실리콘 맥에서 돌아간다. 앱이 스스로 업데이트하지는 않는다. 패스키 로그인은 Apple의 허가가 필요해 아직 안 된다.
+
+소스에서 직접 만들어 넣으려면:
+
 ```bash
 scripts/release.sh --install
 ```
