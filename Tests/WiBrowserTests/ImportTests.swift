@@ -36,10 +36,10 @@ extension BrowserTests {
     @Test func 켜져_있는_파이어폭스의_북마크도_가져온다() async throws {
         let support = URL(filePath: NSTemporaryDirectory() + "wi-" + UUID().uuidString), firefox = support.appending(path: "Firefox")
         defer { try? FileManager.default.removeItem(at: support) }
-        for name in ["old", "main"] { try FileManager.default.createDirectory(at: firefox.appending(path: "Profiles/\(name)"), withIntermediateDirectories: true) }
+        for name in ["old", "main", "a1b2.새것"] { try FileManager.default.createDirectory(at: firefox.appending(path: "Profiles/\(name)"), withIntermediateDirectories: true) }
         try """
             [Profile1]
-            Name=옛것
+            Name=일 [옛것]
             Path=Profiles/old
 
             [Profile0]
@@ -50,7 +50,7 @@ extension BrowserTests {
             Default=Profiles/main
             """.write(to: firefox.appending(path: "profiles.ini"), atomically: true, encoding: .utf8)
         let file = firefox.appending(path: "Profiles/main/places.sqlite")
-        try Data().write(to: firefox.appending(path: "Profiles/old/places.sqlite"))
+        for name in ["old", "a1b2.새것"] { try Data().write(to: firefox.appending(path: "Profiles/\(name)/places.sqlite")) }
         // 닫지 않고 둔다. 파이어폭스가 켜져 있을 때처럼 새 북마크는 -wal에만 있다.
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
@@ -66,9 +66,13 @@ extension BrowserTests {
             """, nil, nil, nil)
         try #require(made == SQLITE_OK)
         let sources = BookmarkImport.sources(in: support)
-        #expect(sources.map(\.name) == ["Firefox", "Firefox · 옛것"], "쓰는 프로필이 앞에")
+        #expect(sources.map(\.name) == ["Firefox", "Firefox · 일 [옛것]", "Firefox · 새것"], "쓰는 프로필이 앞에, 적히지 않은 것도")
+        let left = FileManager.default.temporaryDirectory.appending(path: "wi-import-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.creationDate: Date.now.addingTimeInterval(-3600)], ofItemAtPath: left.path)
         #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == 3)
         #expect(store.bookmarks.items.map(\.title) == ["가", "나", "다"], "방문만 한 곳과 태그는 빼고 도구 모음부터")
+        #expect(!FileManager.default.fileExists(atPath: left.path), "앱이 꺼져 남았던 사본을 치운다")
         await #expect(throws: (any Error).self) { try await BookmarkImport.read(sources[1].files) }
     }
 

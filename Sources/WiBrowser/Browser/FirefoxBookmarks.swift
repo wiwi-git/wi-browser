@@ -7,14 +7,20 @@ enum FirefoxBookmarks {
     static func sources(in support: URL) -> [BookmarkImport.Source] {
         let root = support.appending(path: "Firefox")
         guard let text = try? String(contentsOf: root.appending(path: "profiles.ini"), encoding: .utf8) else { return [] }
-        var profiles: [(name: String, path: String)] = [], used: [String] = []
-        for section in text.split(separator: "[").map({ $0.split(whereSeparator: \.isNewline) }) {
-            let values = Dictionary(section.dropFirst().compactMap { line -> (String, String)? in
-                let pair = line.split(separator: "=", maxSplits: 1)
-                return pair.count == 2 ? (String(pair[0]), String(pair[1])) : nil
-            }) { $1 }
-            if section.first?.hasPrefix("Install") == true, let path = values["Default"] { used.append(path) }
-            if section.first?.hasPrefix("Profile") == true, let path = values["Path"] { profiles.append((values["Name"] ?? path, path)) }
+        var sections: [(name: String, values: [String: String])] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix("[") { sections.append((String(line.dropFirst()), [:])) }
+            let pair = line.split(separator: "=", maxSplits: 1)
+            if pair.count == 2, !sections.isEmpty { sections[sections.count - 1].values[String(pair[0])] = String(pair[1]) }
+        }
+        let used = sections.filter { $0.name.hasPrefix("Install") }.compactMap { $0.values["Default"] }
+        var profiles = sections.filter { $0.name.hasPrefix("Profile") }.compactMap { section in
+            section.values["Path"].map { (name: section.values["Name"] ?? $0, path: $0) }
+        }
+        // 새 프로필 화면에서 만든 것은 이 파일에 적히지 않는다. 폴더 이름은 `무작위.이름` 꼴이다.
+        for folder in ((try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Profiles").path)) ?? []).sorted()
+        where !profiles.contains(where: { $0.path == "Profiles/" + folder }) {
+            profiles.append((folder.split(separator: ".", maxSplits: 1).last.map(String.init) ?? folder, "Profiles/" + folder))
         }
         let found = profiles.compactMap { profile -> (name: String, file: URL, isUsed: Bool)? in
             let folder = profile.path.hasPrefix("/") ? URL(filePath: profile.path) : root.appending(path: profile.path)
@@ -30,7 +36,24 @@ enum FirefoxBookmarks {
 
     /// 파이어폭스가 켜져 있으면 파일이 잠겨 있고 최근 것은 `-wal`에 있다. 둘을 함께 베껴서 읽고 지운다.
     static func read(_ file: URL) throws -> [BookmarkImport.Item] {
-        let files = FileManager.default, folder = files.temporaryDirectory.appending(path: "wi-import-" + UUID().uuidString)
+        removeLeftovers()
+        // 베끼는 사이에 파이어폭스가 파일을 정리했으면 한 번 더 해 본다.
+        do { return try readCopy(of: file) } catch { return try readCopy(of: file) }
+    }
+
+    private static let prefix = "wi-import-"
+    /// 읽다가 앱이 갑자기 꺼지면 사본이 남는다. 방문 기록이 든 파일이라 다음에 읽을 때 치운다.
+    static func removeLeftovers(olderThan age: TimeInterval = 600) {
+        let files = FileManager.default
+        for item in (try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        where item.lastPathComponent.hasPrefix(prefix) {
+            let made = (try? item.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .now
+            if Date.now.timeIntervalSince(made) >= age { try? files.removeItem(at: item) }
+        }
+    }
+
+    private static func readCopy(of file: URL) throws -> [BookmarkImport.Item] {
+        let files = FileManager.default, folder = files.temporaryDirectory.appending(path: prefix + UUID().uuidString)
         try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: folder) }
         let copy = folder.appending(path: "places.sqlite")

@@ -13,7 +13,6 @@ final class AutoScroll {
     private weak var webView: WKWebView?
     private var origin = NSPoint.zero
     private var mark: NSView?
-    private var isHeld = false
     /// 멈추려고 누른 버튼을 놓는 것도 페이지에 보내지 않는다.
     private var ignoresUp = false
     private var turn = 0
@@ -31,41 +30,46 @@ final class AutoScroll {
                 return true
             }
             guard isMiddle, let webView else { return false }
-            isHeld = true
-            Task { [turn, point = event.locationInWindow, start = pointer()] in
+            origin = pointer()
+            Task { [turn, point = event.locationInWindow] in
                 guard await canScroll(webView, at: point), turn == self.turn, isValid() else { return }
-                begin(webView, at: point, from: start, while: isValid)
+                begin(webView, at: point, while: isValid)
             }
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            if isMiddle { isHeld = false }
             if ignoresUp {
                 ignoresUp = false
                 return true
             }
-            if isMiddle, isOn, distance != .zero { stop() }
+            // 누른 채 옮겼다가 놓았다. 아직 켜지기 전이어도 켜지지 않게 한다.
+            if isMiddle, distance != .zero { cancel() }
         case .keyDown:
             turn += 1
             guard isOn else { return false }
             stop()
             return event.keyCode == 53
-        case .scrollWheel: if isOn { stop() }
+        case .scrollWheel:
+            // 트랙패드로 튕긴 뒤 남은 움직임이나, 손가락만 얹은 것은 빼고 본다.
+            if isOn, event.momentumPhase.isEmpty, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 { stop() }
         default: break
         }
         return false
     }
 
-    func stop() {
+    /// 켜려고 기다리던 것까지 그만둔다.
+    func cancel() {
+        turn += 1
+        stop()
+    }
+
+    private func stop() {
         timer?.invalidate()
         timer = nil
         mark?.removeFromSuperview()
         mark = nil
     }
 
-    private func begin(_ webView: WKWebView, at point: NSPoint, from start: NSPoint, while isValid: @escaping @MainActor () -> Bool) {
+    private func begin(_ webView: WKWebView, at point: NSPoint, while isValid: @escaping @MainActor () -> Bool) {
         self.webView = webView
-        origin = start
-        // 휠 버튼으로 링크를 눌러 탭이 열렸거나 다른 탭으로 갔으면 `isValid`가 거짓이 된다.
-        if !isHeld, distance != .zero, hypot(distance.width, distance.height) > 200 { return }
         let mark = Mark(frame: NSRect(x: 0, y: 0, width: 28, height: 28)), center = webView.convert(point, from: nil)
         mark.setFrameOrigin(NSPoint(x: center.x - 14, y: center.y - 14))
         webView.addSubview(mark)
@@ -116,6 +120,9 @@ final class AutoScroll {
 
     private static let world = WKContentWorld.world(name: "wi-auto-scroll")
     private static let script = """
+        // 두 손가락으로 확대해 옮겨 본 만큼 더한다.
+        x += visualViewport.offsetLeft;
+        y += visualViewport.offsetTop;
         let node = document.elementFromPoint(x, y);
         while (node?.shadowRoot) {
             const inner = node.shadowRoot.elementFromPoint(x, y);
@@ -124,15 +131,21 @@ final class AutoScroll {
         }
         // 프레임 안은 볼 수 없다. 움직일 것이 없으면 휠 입력이 아무 일도 하지 않는다.
         if (node?.localName === 'iframe') return true;
-        const main = document.scrollingElement;
+        // 지도나 그림 도구처럼 끌어서 옮기는 곳은 페이지가 휠 버튼을 직접 쓴다.
+        if (node && /grab|move|all-scroll/.test(getComputedStyle(node).cursor)) return false;
+        const { documentElement: root, body, scrollingElement: main } = document;
+        const rootStyle = getComputedStyle(root), bodyScrolls = body && (rootStyle.overflowY !== 'visible' || rootStyle.overflowX !== 'visible');
         for (; node; node = node.parentElement ?? node.getRootNode().host) {
             if (node.matches('a[href], area[href], button, input, select, textarea')) return false;
-            if (node === main || node === document.body || node === document.documentElement) continue;
+            // html에 overflow가 없으면 body의 것은 창 전체에 쓰인다.
+            if (node === root || node === body && !bodyScrolls) continue;
             const style = getComputedStyle(node);
             if (/auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return true;
             if (/auto|scroll/.test(style.overflowX) && node.scrollWidth > node.clientWidth) return true;
         }
-        return !!main && (main.scrollHeight > main.clientHeight || main.scrollWidth > main.clientWidth);
+        const page = bodyScrolls || !body ? rootStyle : getComputedStyle(body), stuck = /hidden|clip/;
+        return !!main && (main.scrollHeight > main.clientHeight && !stuck.test(page.overflowY)
+            || main.scrollWidth > main.clientWidth && !stuck.test(page.overflowX));
         """
 
     /// 처음 누른 자리의 표시. 누르는 것은 그대로 통과시킨다.

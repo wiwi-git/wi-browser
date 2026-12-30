@@ -3,7 +3,7 @@ import Foundation
 /// 다른 브라우저의 북마크를 읽는다. 사용자가 고른 것만 읽고, 그쪽 파일은 바꾸지 않는다.
 enum BookmarkImport {
     typealias Item = (url: URL, title: String)
-    /// 크롬과 같은 형식을 쓰는 브라우저의 프로필 하나.
+    /// 다른 브라우저의 프로필 하나.
     struct Source: Identifiable, Equatable {
         let name: String
         /// 계정에 동기화한 북마크는 다른 파일에 있다.

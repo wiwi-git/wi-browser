@@ -61,12 +61,64 @@ extension BrowserTests {
         try send(.otherMouseUp, y: 300)
         #expect(!scroll.isOn)
 
+        // 켜지기 전에 끌었다가 놓으면 켜지지 않는다.
+        pointer = NSPoint(x: 500, y: 500)
+        try send(.otherMouseDown, y: 300)
+        pointer.y -= 100
+        try send(.otherMouseUp, y: 300)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!scroll.isOn)
+
+        // AI가 탭을 열어도 이어지고, 다른 앱으로 가면 끝난다.
+        func start() async throws {
+            pointer = NSPoint(x: 500, y: 500)
+            try send(.otherMouseDown, y: 300)
+            try send(.otherMouseUp, y: 300)
+            await eventually("켜짐") { scroll.isOn }
+        }
+        try await start()
+        let session = trusted(7)
+        agents.join(session)
+        store.close(agents.open(server.url("/b"), for: session))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(scroll.isOn)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: browser.window)
+        #expect(!scroll.isOn)
+
+        // 글자를 쳐도 끝나고, 그 글자는 페이지로 간다. Esc만 삼킨다.
+        for (code, isEaten) in [(UInt16(53), true), (0, false)] {
+            try await start()
+            let key = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: browser.window.windowNumber, context: nil,
+                characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: code))
+            #expect(scroll.handle(key, over: nil) { true } == isEaten && !scroll.isOn)
+        }
+
+        // 스크롤하는 곳이 창 전체가 아닌 페이지와, 움직일 수 없는 페이지.
+        for (style, works) in [
+            ("html{height:100%;overflow:hidden}body{height:100%;overflow:auto}", true), ("html{overflow:hidden}", false), ("body{overflow:hidden}", false),
+            ("body{cursor:grab}", false), ("", true),
+        ] {
+            _ = try await tab.webView.callAsyncJavaScript("""
+                document.getElementById('t')?.remove();
+                document.head.insertAdjacentHTML('beforeend', '<style id=t>' + style + '</style>');
+                document.body.style.height = style.startsWith('html{height') ? '' : '9000px';
+                if (!document.getElementById('long')) document.body.insertAdjacentHTML('beforeend', '<div id=long style="height:9000px"></div>');
+                """, arguments: ["style": style], contentWorld: .page)
+            pointer = NSPoint(x: 500, y: 500)
+            try send(.otherMouseDown, y: 300)
+            try send(.otherMouseUp, y: 300)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(scroll.isOn == works, "\(style)")
+            scroll.cancel()
+        }
+
         // 링크는 새 탭으로 연다.
         _ = try await tab.webView.evaluateJavaScript("scrollTo(0, 0); 0")
         try await Task.sleep(for: .milliseconds(300))
         try send(.otherMouseDown, y: 50)
         try send(.otherMouseUp, y: 50)
         await eventually("새 탭") { store.tabs.count == 2 }
-        #expect(!scroll.isOn && tab.title == "가")
+        #expect(!scroll.isOn && tab.title == "가" && store.selected === tab, "보던 탭은 그대로")
     }
 }

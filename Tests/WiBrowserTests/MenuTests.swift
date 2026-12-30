@@ -16,11 +16,19 @@ extension BrowserTests {
             }
         }
         let state = make()
+        browser.defaultBrowser = state
         #expect(state.showsHint && !make(false).showsHint)
         #expect(await state.become() == .refused && asked == ["http"], "거절하면 또 묻지 않는다")
         #expect(state.showsHint)
         allows = true
-        #expect(await state.become() == .done && asked == ["http", "http"], "한 번에 둘 다 바뀐다")
+        browser.becomeDefault()
+        await eventually("알린다") { browser.notice?.text.contains("정했습니다") == true }
+        #expect(state.isDefault && asked == ["http", "http"], "한 번에 둘 다 바뀐다")
+        browser.becomeDefault()
+        #expect(browser.notice?.text.contains("이미") == true && asked.count == 2)
+        browser.defaultBrowser = DefaultBrowser(isSupported: false, defaults: defaults, opens: { _ in false }, change: { asked.append($0) })
+        browser.becomeDefault()
+        #expect(browser.notice?.text.contains("개발용") == true && asked.count == 2)
         #expect(!state.showsHint)
         (opened, asked, isTogether) = ([], [], false)
         #expect(await state.become() == .done && asked == ["http", "https"], "https가 남았으면 마저 바꾼다")

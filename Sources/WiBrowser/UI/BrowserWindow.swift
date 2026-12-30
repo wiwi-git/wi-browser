@@ -343,11 +343,14 @@ final class BrowserWindow: NSObject {
     private func scrollsByMouse(_ event: NSEvent) -> Bool {
         guard event.window === window || autoScroll.isOn else { return false }
         let hit = event.type == .otherMouseDown ? window.contentView?.superview?.hitTest(event.locationInWindow) : nil
-        let tab = hit.flatMap { hit in store.panes.first { hit.isDescendant(of: $0.webView) } }, count = store.tabs.count
+        let tab = hit.flatMap { hit in store.panes.first { hit.isDescendant(of: $0.webView) } }, wasLoading = tab?.isLoading == true
+        /// AI가 뒤에서 여닫는 탭은 세지 않는다.
+        func count() -> Int { store.tabs.count { $0.rules.belongsToUser } }
+        let before = count()
         return autoScroll.handle(event, over: tab?.webView) { [weak self] in
-            // 휠 버튼으로 링크를 열었거나 다른 탭으로 갔으면 움직이지 않는다.
-            guard let self, let tab else { return false }
-            return window.isVisible && window.attachedSheet == nil && store.tabs.count == count && store.panes.contains { $0 === tab }
+            // 휠 버튼으로 링크를 열었거나, 다른 탭이나 페이지로 갔으면 움직이지 않는다.
+            guard let self, let tab, wasLoading || !tab.isLoading else { return false }
+            return window.isVisible && window.attachedSheet == nil && count() == before && store.panes.contains { $0 === tab }
         }
     }
 
@@ -480,4 +483,6 @@ extension BrowserWindow: NSMenuItemValidation {
 
 extension BrowserWindow: NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { measure() }
+    /// 다른 앱에서 쓰는 마우스를 따라 뒤의 페이지가 움직이지 않게 한다.
+    func windowDidResignKey(_ notification: Notification) { autoScroll.cancel() }
 }

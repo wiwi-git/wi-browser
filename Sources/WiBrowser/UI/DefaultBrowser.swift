@@ -49,6 +49,8 @@ final class DefaultBrowser {
         for scheme in ["http", "https"] where !opens(scheme) {
             do { try await change(scheme) } catch { break }
             for _ in 0..<10 where !(opens("http") && opens("https")) { try? await Task.sleep(for: .milliseconds(100)) }
+            // 오류 없이 그대로면 거절한 것으로 본다. 이어서 또 묻지 않는다.
+            if !opens(scheme) { break }
         }
         return switch (opens("http"), opens("https")) {
         case (true, true): .done
@@ -62,12 +64,20 @@ final class DefaultBrowser {
 struct DefaultBrowserHint: View {
     let browser: BrowserWindow
     private var state: DefaultBrowser { browser.defaultBrowser }
+    private var message: some View { Text("다른 앱의 링크를 위브라우저에서 열까요?").font(.callout) }
+    private var button: some View {
+        Button("기본 브라우저로 설정") { browser.becomeDefault() }
+            .controlSize(.small).buttonStyle(.borderedProminent).fixedSize().disabled(state.isAsking)
+    }
 
     var body: some View {
         if state.showsHint {
-            HStack(spacing: 12) {
-                Text("다른 앱의 링크를 위브라우저에서 열까요?").font(.callout)
-                Button("기본 브라우저로 설정") { browser.becomeDefault() }.controlSize(.small).buttonStyle(.borderedProminent).disabled(state.isAsking)
+            HStack(alignment: .top, spacing: 12) {
+                // 나눈 화면처럼 좁으면 위아래로 놓는다.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { message.lineLimit(1).fixedSize(); button }
+                    VStack(alignment: .leading, spacing: 8) { message; button }
+                }
                 IconButton("xmark", "이 안내 그만 보기") { state.hideHint() }
             }
             .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)

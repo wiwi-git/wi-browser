@@ -62,6 +62,7 @@ struct Toolbar: View {
             if tab?.isPlayingSound == true && tab?.rules.belongsToUser == true || browser.store.floatingVideo.tab != nil {
                 IconButton("pip.enter", browser.store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)") { browser.toggleFloatingVideo() }
             }
+            if browser.store.beside != nil { IconButton("rectangle.split.2x1", "화면 나누기 끝내기 (⌘\\)") { browser.toggleSplit() } }
             Menu { tools } label: { Image(systemName: "ellipsis.circle").frame(width: 20, height: 20) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .hint("더 보기").accessibilityLabel("더 보기")
@@ -87,29 +88,27 @@ struct Toolbar: View {
     private var isNarrow: Bool { width < 760 }
     private var isTight: Bool { width < 520 }
 
-    /// 늘 쓰지는 않는 기능. 막대에는 버튼을 더하지 않고 여기에 넣는다. 켠 동안에는 각 기능의 막대가 따로 보인다.
+    /// 늘 쓰지는 않는 기능. 막대에는 버튼을 더하지 않고 여기에 넣는다. 켠 동안에는 끄는 버튼이 막대나 화면 위에 따로 보인다.
     @ViewBuilder private var tools: some View {
         let store = browser.store, hasPage = tab?.isBlank == false
         if let tab, browser.agents.canGive(tab), !browser.receivers.isEmpty {
             Menu("이 탭을 AI에게 넘기기", systemImage: "arrowshape.turn.up.right") { GiveButtons(browser: browser, tab: tab) }
         }
-        // 글자 그대로 보인다. 그냥 쓰면 역슬래시를 꾸밈 기호로 읽어 지운다.
-        let split: String = store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)"
-        Button(split, systemImage: "rectangle.split.2x1") { browser.toggleSplit() }
-        Button("구글 번역 (⇧⌘L)", systemImage: "translate") { browser.toggleTranslator() }
+        MenuButton(store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)", "rectangle.split.2x1") { browser.toggleSplit() }
+        MenuButton("구글 번역 (⇧⌘L)", "translate") { browser.toggleTranslator() }
         Divider()
         Menu("보기와 듣기 도움", systemImage: "accessibility") {
             Group {
-                Button(tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", systemImage: "textformat.size") { browser.toggleReader() }
-                Button(readingLabel, systemImage: "speaker.wave.2") { browser.readAloud() }
-                Button("AI가 화면 설명 (⇧⌘D)", systemImage: "text.below.photo") { browser.describeScreen() }
+                MenuButton(tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", "textformat.size") { browser.toggleReader() }
+                MenuButton(readingLabel, "speaker.wave.2") { browser.readAloud() }
+                MenuButton("AI가 화면 설명 (⇧⌘D)", "text.below.photo") { browser.describeScreen() }
             }.disabled(!hasPage)
-            Button(store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)", systemImage: "captions.bubble") { browser.toggleCaptions() }
+            MenuButton(store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)", "captions.bubble") { browser.toggleCaptions() }
         }
         Menu("확장 프로그램", systemImage: "puzzlepiece.extension") { ExtensionButtons(browser: browser) }
         Divider()
-        Button("북마크 (⌥⌘B)", systemImage: "book") { browser.openBookmarks() }
-        Button("방문 기록 (⌘Y)", systemImage: "clock") { browser.openHistory() }
+        MenuButton("북마크 (⌥⌘B)", "book") { browser.openBookmarks() }
+        MenuButton("방문 기록 (⌘Y)", "clock") { browser.openHistory() }
     }
 
     private static let unencrypted = "주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요."
@@ -125,6 +124,17 @@ struct Toolbar: View {
         guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
         browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
     }
+}
+
+/// "더 보기" 메뉴의 항목. VoiceOver에는 단축키 기호를 뺀 이름을 준다.
+private struct MenuButton: View {
+    let label: String
+    let icon: String
+    let action: () -> Void
+
+    init(_ label: String, _ icon: String, _ action: @escaping () -> Void) { (self.label, self.icon, self.action) = (label, icon, action) }
+
+    var body: some View { Button(label, systemImage: icon, action: action).accessibilityLabel(label.withoutKeys) }
 }
 
 /// 좁으면 그림만 보인다. VoiceOver는 그대로 읽는다.
