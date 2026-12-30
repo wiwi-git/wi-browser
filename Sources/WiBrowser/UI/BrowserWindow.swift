@@ -112,7 +112,8 @@ final class BrowserWindow: NSObject {
     private var page: WKWebView? { store.selected?.webView }
 
     func go(_ text: String) {
-        guard var tab = store.selected, let url = AddressInput.url(from: text, search: store.preferences.values.search) else {
+        let url = AddressInput.url(from: text, search: store.preferences.values.search) { store.bookmarks.named($0)?.url }
+        guard var tab = store.selected, let url else {
             return notice = Notice("열 수 없는 주소입니다. 주소나 검색할 말을 다시 확인해 주세요.")
         }
         // 넘긴 탭에서 직접 다른 곳으로 가려면 먼저 되찾는다.

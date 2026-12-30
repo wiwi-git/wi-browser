@@ -63,6 +63,7 @@ struct BookmarkPanel: View {
             let result = if let found = try? await BookmarkImport.read(files) {
                 if found.isEmpty { "북마크를 찾지 못했습니다." } else if let added = bookmarks.add(found) {
                     switch (added.new, added.filed) {
+                    case (0, 0) where added.keyed > 0: "이미 있던 \(added.keyed)개에 키워드를 채웠습니다."
                     case (0, 0): "모두 이미 있는 북마크입니다."
                     case (let new, 0): "\(new)개를 가져왔습니다."
                     case (0, let filed): "이미 있던 \(filed)개를 폴더에 정리했습니다."
@@ -174,6 +175,7 @@ private struct PageRow: View {
                 if isFound, !page.folder.isEmpty { Text(page.folder.joined(separator: " / ")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 0)
+            if let keyword = page.keyword { Text(keyword).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
         // 폴더의 화살표만큼 들인다.
         .padding(.leading, 16).bookmarkRow(depth: depth)
@@ -189,10 +191,11 @@ private struct PageRow: View {
         .onKeyPress(.delete) { remove(); return .handled }
         .hint("\(name)\n\(page.url.absoluteString)")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name).accessibilityValue(page.folder.isEmpty ? "" : "폴더 \(page.folder.joined(separator: ", "))")
+        .accessibilityLabel(name).accessibilityValue([page.folder.isEmpty ? nil : "폴더 \(page.folder.joined(separator: ", "))", page.keyword.map { "키워드 \($0)" }].compactMap(\.self).joined(separator: ", "))
         .accessibilityAction { browser.openFromLibrary(page.url) }
         .accessibilityAction(named: "새 탭에서 열기", openInNewTab)
         .accessibilityAction(named: "이름 바꾸기") { browser.rename(page) }
+        .accessibilityAction(named: "키워드 정하기") { browser.setKeyword(page) }
         .accessibilityAction(named: "북마크 지우기", remove)
         .accessibilityAddTraits(.isButton)
         // 하나로 묶은 뒤에 달아야 VoiceOver의 메뉴 열기가 남는다.
@@ -200,6 +203,8 @@ private struct PageRow: View {
             Button("새 탭에서 열기", action: openInNewTab)
             Divider()
             Button("이름 바꾸기…") { browser.rename(page) }
+            Button(page.keyword == nil ? "키워드 정하기…" : "키워드 바꾸기…") { browser.setKeyword(page) }
+            if page.keyword != nil { Button("키워드 빼기") { browser.report(browser.store.bookmarks.setKeyword(page.url, nil)) } }
             FolderMenu(browser: browser, url: page.url, title: page.title)
             Divider()
             Button("북마크 지우기", role: .destructive, action: remove)
@@ -264,6 +269,16 @@ extension BrowserWindow {
     }
     func rename(_ page: Bookmarks.Bookmark) {
         Task { if let title = await askName("북마크의 이름", page.title) { report(store.bookmarks.rename(page.url, title)) } }
+    }
+    func setKeyword(_ page: Bookmarks.Bookmark) {
+        Task {
+            guard let text = await askName("주소창에 치면 ‘\(page.title)’(으)로 바로 갈 키워드", page.keyword ?? "") else { return }
+            guard let keyword = Bookmarks.keyword(from: text) else { return notice = Notice("키워드는 띄어쓰기와 . / : ? # % 없이 50자까지 쓸 수 있습니다.") }
+            if let other = store.bookmarks.items.first(where: { $0.keyword == keyword && $0.url != page.url }) {
+                guard await confirm("‘\(keyword)’은(는) ‘\(other.title)’의 키워드입니다. 옮길까요?", "이제 ‘\(keyword)’을(를) 치면 ‘\(page.title)’(으)로 갑니다.", "옮기기") else { return }
+            }
+            if report(store.bookmarks.setKeyword(page.url, keyword)) { notice = Notice("주소창에 ‘\(keyword)’을(를) 치고 Enter를 누르면 바로 갑니다.") }
+        }
     }
     func removeAll(in folder: Bookmarks.Folder) {
         Task {

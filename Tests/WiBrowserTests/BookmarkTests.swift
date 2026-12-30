@@ -46,7 +46,7 @@ extension BrowserTests {
         let bookmarks = Bookmarks(paths: paths)
         #expect(bookmarks.items.map(\.title) == ["가", "나"])
         bookmarks.put(url("b"), title: "", in: ["내 폴더"])
-        let added = bookmarks.add([(url("a"), "가", ["일", "회의"]), (url("b"), "나", ["일"]), (url("c"), "다", []), (url("c"), "다", ["일"])])
+        let added = bookmarks.add([.init(url("a"), "가", ["일", "회의"]), .init(url("b"), "나", ["일"]), .init(url("c"), "다", []), .init(url("c"), "다", ["일"])])
         #expect(added == .init(new: 1, filed: 1))
         #expect(bookmarks.items.map(\.folder) == [["일", "회의"], ["내 폴더"], ["일"]], "내가 정리한 것은 그대로 둔다")
         #expect(bookmarks.folders == [["내 폴더"], ["일"], ["일", "회의"]])
@@ -71,7 +71,7 @@ extension BrowserTests {
         // 저장할 수 없으면 바꾸지 않는다. 바뀔 것이 없으면 저장하지 않는다.
         try FileManager.default.removeItem(atPath: paths.bookmarks)
         try FileManager.default.createDirectory(atPath: paths.bookmarks + "/x", withIntermediateDirectories: true)
-        #expect(bookmarks.add([(url("a"), "", ["다른 곳"])]) == .init() && bookmarks.add([(url("b"), "", [])]) == nil)
+        #expect(bookmarks.add([.init(url("a"), "", ["다른 곳"])]) == .init() && bookmarks.add([.init(url("b"), "", [])]) == nil)
         #expect(!bookmarks.move(["일"], to: ["집"]) && !bookmarks.dissolve(["일"]) && !bookmarks.removeAll(in: ["일"]) && !bookmarks.put(url("a"), title: "", in: []))
         #expect(bookmarks.items.map(\.folder) == [["일", "안"]] && bookmarks.folders.count == 2)
     }

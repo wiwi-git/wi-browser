@@ -69,17 +69,30 @@ enum FirefoxBookmarks {
         guard sqlite3_open_v2(copy.path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
             sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK
         else { throw CocoaError(.fileReadCorruptFile) }
+        let keywords = keywords(in: database)
         var items: [BookmarkImport.Item] = []
         while true {
             switch sqlite3_step(statement) {
             case SQLITE_ROW:
                 guard let address = sqlite3_column_text(statement, 0), let url = URL(string: String(cString: address)) else { continue }
                 func text(_ column: Int32) -> String { sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "" }
-                items.append((url, text(1), text(2).split(separator: "\u{1f}").map(String.init)))
+                items.append(.init(url, text(1), text(2).split(separator: "\u{1f}").map(String.init), keyword: keywords[String(cString: address)]))
             case SQLITE_DONE: return items
             default: throw CocoaError(.fileReadCorruptFile)
             }
         }
+    }
+
+    /// 주소마다 정한 키워드. 글을 보내는 것과 검색어를 끼우는 것(%s)은 주소만으로 열 수 없어 뺀다. 표가 없는 옛 파일이면 비어 있다.
+    private static func keywords(in database: OpaquePointer?) -> [String: String] {
+        var statement: OpaquePointer?, found: [String: String] = [:]
+        defer { sqlite3_finalize(statement) }
+        let query = "SELECT p.url, k.keyword FROM moz_keywords k JOIN moz_places p ON p.id = k.place_id WHERE ifnull(k.post_data, '') = '' AND instr(lower(p.url), '%s') = 0 ORDER BY k.id DESC"
+        guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK else { return [:] }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let url = sqlite3_column_text(statement, 0), let keyword = sqlite3_column_text(statement, 1) { found[String(cString: url)] = String(cString: keyword) }
+        }
+        return found
     }
 
     /// 도구 모음에 있던 것부터, 보이던 차례대로. 폴더의 이름은 글에 쓰지 않는 문자(31)로 잇는다. 태그는 같은 주소가 또 나오므로 뺀다.

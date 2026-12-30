@@ -64,6 +64,8 @@ extension BrowserTests {
             INSERT INTO moz_bookmarks VALUES (1,2,NULL,0,0,'','root________'),(2,2,NULL,1,0,'menu','menu________'),(3,2,NULL,1,1,'toolbar','toolbar_____'),
               (4,2,NULL,1,2,'tags','tags________'),(10,1,3,2,0,'다','x1'),(11,1,2,12,0,'나','x2'),(12,2,NULL,3,1,'폴더','x3'),(13,1,1,3,0,'가','x4'),
               (14,2,NULL,4,0,'태그','x5'),(15,1,1,14,0,NULL,'x6'),(16,1,5,3,2,'자주 가는 곳','x7');
+            CREATE TABLE moz_keywords(id INTEGER PRIMARY KEY, keyword TEXT, place_id INTEGER, post_data TEXT);
+            INSERT INTO moz_keywords VALUES (1,'Home',1,NULL),(2,'보냄',2,'a=1');
             """, nil, nil, nil)
         try #require(made == SQLITE_OK)
         let sources = BookmarkImport.sources(in: support)
@@ -74,6 +76,9 @@ extension BrowserTests {
         #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == .init(new: 3))
         #expect(store.bookmarks.items.map(\.folder) == [[], ["폴더"], []], "도구 모음 자체는 폴더가 아니다")
         #expect(store.bookmarks.items.map(\.title) == ["가", "나", "다"], "방문만 한 곳과 태그는 빼고 도구 모음부터")
+        #expect(store.bookmarks.items.map(\.keyword) == ["home", nil, nil], "글을 보내는 키워드는 뺀다")
+        store.bookmarks.setKeyword(URL(string: "https://a.example/")!, nil)
+        #expect(store.bookmarks.add(try await BookmarkImport.read(sources[0].files)) == .init(keyed: 1), "이미 가져온 북마크에도 채운다")
         #expect(!FileManager.default.fileExists(atPath: left.path), "앱이 꺼져 남았던 사본을 치운다")
         await #expect(throws: (any Error).self) { try await BookmarkImport.read(sources[1].files) }
     }
@@ -93,12 +98,13 @@ extension BrowserTests {
         let text = """
             <!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3>폴더</H3><DL><p>
             <DT><A HREF="https://a.example/?x=1&amp;y=2" ADD_DATE="1" ICON="data:image/png;base64,AA">Q&amp;A &#39;모음&#x27; &lt;1&gt;</A>
-            <dt><a add_date="2" href="https://b.example/">둘
+            <dt><a add_date="2" href="https://b.example/" SHORTCUTURL="b&amp;b">둘
             줄</a><DT><A HREF="place:sort=8">최근</A></DL></DL>
             """
         let items = BookmarkImport.html(text)
         #expect(items.map(\.title) == ["Q&A '모음' <1>", "둘\n줄", "최근"])
         #expect(items[0].url.absoluteString == "https://a.example/?x=1&y=2")
+        #expect(items.map(\.keyword) == [nil, "b&b", nil])
         #expect(store.bookmarks.add(items) == .init(new: 2))
         #expect(store.bookmarks.items.allSatisfy { $0.folder == ["폴더"] })
         #expect(BookmarkImport.html("그냥 글").isEmpty)

@@ -12,6 +12,8 @@ final class Bookmarks {
         let url: URL
         var title: String
         var folder: Folder = []
+        /// 주소창에 치면 바로 가는 짧은 말. 소문자로 두며 하나의 북마크만 쓴다.
+        var keyword: String?
         var id: URL { url }
     }
     /// 패널에 보이는 한 줄.
@@ -30,6 +32,8 @@ final class Bookmarks {
         var new = 0
         /// 전부터 있었는데 이번에 폴더를 찾아 준 수.
         var filed = 0
+        /// 전부터 있었는데 이번에 키워드를 찾아 준 수.
+        var keyed = 0
     }
 
     fileprivate struct Contents: Codable {
@@ -85,7 +89,7 @@ final class Bookmarks {
 
     /// 폴더가 먼저, 그다음 페이지. 찾는 말이 있으면 폴더와 상관없이 맞는 페이지만 보인다.
     func rows(matching query: String = "") -> [Row] {
-        guard query.allSatisfy(\.isWhitespace) else { return items.filter { $0.matches(query) }.map { .page($0, depth: 0) } }
+        guard query.allSatisfy(\.isWhitespace) else { return items.filter { $0.matches(query) || $0.keyword?.contains(query.lowercased()) == true }.map { .page($0, depth: 0) } }
         let pages = Dictionary(grouping: items, by: \.folder), inside = Dictionary(grouping: folders) { Folder($0.dropLast()) }
         func rows(in folder: Folder) -> [Row] {
             (inside[folder] ?? []).flatMap { child -> [Row] in
@@ -93,6 +97,15 @@ final class Bookmarks {
             } + (pages[folder] ?? []).map { .page($0, depth: folder.count) }
         }
         return rows(in: [])
+    }
+
+    /// 주소창에 친 말이 가리키는 북마크. 키워드가 먼저고, 없으면 이름이 똑같은 것이 하나뿐일 때 그것이다.
+    func named(_ text: String) -> Bookmark? {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()
+        guard !name.isEmpty else { return nil }
+        if let found = items.first(where: { $0.keyword == name }) { return found }
+        let same = items.filter { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased() == name }
+        return same.count == 1 ? same[0] : nil
     }
 
     // MARK: 페이지
@@ -122,6 +135,22 @@ final class Bookmarks {
         }
     }
 
+    /// nil이면 키워드를 뺀다. 쓸 수 있는 말인지는 `keyword(from:)`으로, 남이 쓰는지는 `named(_:)`로 먼저 본다.
+    @discardableResult
+    func setKeyword(_ url: URL, _ keyword: String?) -> Bool {
+        change { new in
+            guard let index = new.items.firstIndex(where: { $0.url == url }) else { return }
+            if let keyword { for other in new.items.indices where new.items[other].keyword == keyword { new.items[other].keyword = nil } }
+            new.items[index].keyword = keyword
+        }
+    }
+    /// 주소로 읽히거나 띄어 쓴 말은 키워드가 될 수 없다.
+    nonisolated static func keyword(from text: String) -> String? {
+        let word = text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()
+        let isPlain = !word.contains { $0.isWhitespace || "./:?#%".contains($0) }
+        return !word.isEmpty && word.count <= 50 && word != "localhost" && isPlain ? word : nil
+    }
+
     @discardableResult
     func remove(_ url: URL) -> Bool {
         guard let url = url.recordable else { return false }
@@ -134,18 +163,27 @@ final class Bookmarks {
         var added = Added()
         var new = contents
         var known = Dictionary(new.items.enumerated().map { ($1.url, $0) }, uniquingKeysWith: { first, _ in first })
+        var taken = Set(new.items.compactMap(\.keyword))
         for item in imported {
             guard let url = item.url.recordable else { continue }
             // 아주 깊은 곳의 것은 그 위 폴더에, 앞 100자가 같은 이름은 한 폴더에 모인다.
             let folder = Array(item.folder.map(\.folderName).filter { !$0.isEmpty }.prefix(BookmarkImport.deepest))
+            // 이미 정한 키워드는 바꾸지 않는다.
+            let keyword = item.keyword.flatMap(Self.keyword(from:)).flatMap { taken.contains($0) ? nil : $0 }
             if let index = known[url] {
+                if let keyword, new.items[index].keyword == nil {
+                    new.items[index].keyword = keyword
+                    taken.insert(keyword)
+                    if index < items.count { added.keyed += 1 }
+                }
                 guard new.items[index].folder.isEmpty, !folder.isEmpty else { continue }
                 new.items[index].folder = folder
                 // 이번에 넣은 것이 또 나온 것이면 세지 않는다.
                 if index < items.count { added.filed += 1 }
             } else {
                 known[url] = new.items.count
-                new.items.append(Bookmark(url: url, title: item.title, folder: folder))
+                new.items.append(Bookmark(url: url, title: item.title, folder: folder, keyword: keyword))
+                if let keyword { taken.insert(keyword) }
                 added.new += 1
             }
         }
@@ -202,13 +240,14 @@ final class Bookmarks {
 }
 
 extension Bookmarks.Bookmark {
-    private enum Keys: CodingKey { case url, title, folder }
-    /// 폴더가 없던 때의 파일도 읽는다.
+    private enum Keys: CodingKey { case url, title, folder, keyword }
+    /// 폴더나 키워드가 없던 때의 파일도 읽는다.
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
         self.init(
             url: try values.decode(URL.self, forKey: .url), title: try values.decode(String.self, forKey: .title),
-            folder: try values.decodeIfPresent([String].self, forKey: .folder) ?? [])
+            folder: try values.decodeIfPresent([String].self, forKey: .folder) ?? [],
+            keyword: try values.decodeIfPresent(String.self, forKey: .keyword).flatMap(Bookmarks.keyword(from:)))
     }
 }
 

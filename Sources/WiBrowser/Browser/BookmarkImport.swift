@@ -2,7 +2,13 @@ import Foundation
 
 /// 다른 브라우저의 북마크를 읽는다. 사용자가 고른 것만 읽고, 그쪽 파일은 바꾸지 않는다.
 enum BookmarkImport {
-    typealias Item = (url: URL, title: String, folder: [String])
+    struct Item {
+        var url: URL
+        var title: String
+        var folder: [String]
+        var keyword: String?
+        init(_ url: URL, _ title: String, _ folder: [String], keyword: String? = nil) { (self.url, self.title, self.folder, self.keyword) = (url, title, folder, keyword) }
+    }
     /// 이보다 깊은 폴더의 것은 그 위 폴더에 넣는다.
     static let deepest = 12
     /// 다른 브라우저의 프로필 하나.
@@ -65,7 +71,7 @@ enum BookmarkImport {
         func items(in node: Any?, _ folder: [String]) -> [Item] {
             guard let node = node as? [String: Any] else { return [] }
             let name = node["name"] as? String ?? ""
-            if let url = (node["url"] as? String).flatMap(URL.init(string:)) { return [(url, name, folder)] }
+            if let url = (node["url"] as? String).flatMap(URL.init(string:)) { return [Item(url, name, folder)] }
             return children(of: node, folder + [name])
         }
         func children(of node: Any?, _ folder: [String]) -> [Item] {
@@ -127,7 +133,9 @@ enum BookmarkImport {
             case "a":
                 let label = label(from: index)
                 if let match = whole.firstMatch(of: /(?i)\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/), let url = URL(string: unescape(String(match.1 ?? match.2 ?? ""))) {
-                    found.append((url, label.text, folder))
+                    // 파이어폭스가 내보낸 키워드.
+                    let keyword = whole.firstMatch(of: /(?i)\sshortcuturl\s*=\s*"([^"]*)"/).map { unescape(String($0.1)) }
+                    found.append(Item(url, label.text, folder, keyword: keyword))
                 }
                 index = label.stop
             case "h3":
