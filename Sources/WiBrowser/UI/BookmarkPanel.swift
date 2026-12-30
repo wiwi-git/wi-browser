@@ -1,0 +1,248 @@
+import SwiftUI
+
+/// 페이지 옆에 붙는 북마크 목록. 폴더로 정리하고, 찾고, 다른 브라우저에서 가져온다.
+struct BookmarkPanel: View {
+    let browser: BrowserWindow
+    @State private var query = ""
+    @State private var importResult: String?
+    /// 가져오기를 눌렀을 때 찾은 브라우저.
+    @State private var sources: [BookmarkImport.Source] = []
+    @State private var picksSource = false
+    @State private var picksFile = false
+    @FocusState private var searching: Bool
+    private var bookmarks: Bookmarks { browser.store.bookmarks }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Text("북마크").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                IconButton("folder.badge.plus", "새 폴더") { browser.newBookmarkFolder() }
+                IconButton("square.and.arrow.down", "다른 브라우저에서 가져오기") {
+                    sources = BookmarkImport.sources()
+                    picksSource = true
+                }
+                IconButton("xmark", "북마크 닫기 (⌥⌘B)") { browser.toggleBookmarks() }
+            }.padding(.leading, 14).padding(.trailing, 10).frame(height: 44)
+            TextField("북마크 찾기", text: $query).textFieldStyle(.roundedBorder).focused($searching).padding(.horizontal, 10).padding(.bottom, 8)
+                .onExitCommand { query = "" }
+            if let importResult {
+                HStack(alignment: .top) {
+                    Text(importResult).font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    IconButton("xmark", "안내 닫기") { self.importResult = nil }
+                }.padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            list
+        }
+        // 탭 목록 없이 맨 왼쪽에 놓이면 창 버튼 자리를 비운다.
+        .padding(.top, browser.sidebarShown ? 0 : 28)
+        .overlay(alignment: .top) { if !browser.sidebarShown { TitleArea().frame(height: 28) } }
+        .background(.regularMaterial)
+        .onAppear { searching = true }
+        .confirmationDialog("어디에서 북마크를 가져올까요?", isPresented: $picksSource) {
+            ForEach(sources) { source in Button(source.name) { take(source.files) } }
+            Button("내보낸 HTML 파일…") { picksFile = true }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("이 맥에서 쓴 적이 있는 브라우저만 나옵니다. Safari는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더도 그대로 가져옵니다.")
+        }
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.html]) { result in
+            if case .success(let file) = result { take([file]) }
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        let rows = bookmarks.rows(matching: query)
+        if rows.isEmpty {
+            Text(query.isEmpty ? "북마크가 없습니다. 주소창의 별을 누르거나(⌘D) 위의 버튼으로 가져오세요." : "찾는 북마크가 없습니다.")
+                .font(.callout).foregroundStyle(.secondary).padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { row in
+                        switch row {
+                        case .folder(let folder, let count): FolderRow(browser: browser, folder: folder, count: count)
+                        case .page(let page, let depth): PageRow(browser: browser, page: page, depth: depth, showsFolder: !query.isEmpty)
+                        }
+                    }
+                }.padding(.horizontal, 6).padding(.bottom, 24)
+                    // 폴더 밖의 빈 곳에 놓으면 폴더에서 꺼낸다.
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            .dropDestination(for: URL.self) { urls, _ in browser.drop(urls, into: []) }
+        }
+    }
+
+    private func take(_ files: [URL]) {
+        importResult = "읽는 중…"
+        Task {
+            let result = if let found = try? await BookmarkImport.read(files) {
+                if found.isEmpty { "북마크를 찾지 못했습니다." } else if let added = bookmarks.add(found) {
+                    switch (added.new, added.filed) {
+                    case (0, 0): "모두 이미 있는 북마크입니다."
+                    case (let new, 0): "\(new)개를 가져왔습니다."
+                    case (0, let filed): "이미 있던 \(filed)개를 폴더에 정리했습니다."
+                    case (let new, let filed): "\(new)개를 가져오고, 이미 있던 \(filed)개를 폴더에 정리했습니다."
+                    }
+                } else { "저장하지 못했습니다. 디스크의 남은 공간을 확인하세요." }
+            } else { "파일을 읽지 못했습니다." }
+            importResult = result
+            Announcer.say(result)
+        }
+    }
+}
+
+private struct FolderRow: View {
+    let browser: BrowserWindow
+    let folder: Bookmarks.Folder
+    let count: Int
+    @State private var isTargeted = false
+    private var bookmarks: Bookmarks { browser.store.bookmarks }
+    private var isOpen: Bool { bookmarks.opened.contains(folder) }
+    private var name: String { folder.last ?? "" }
+
+    var body: some View {
+        Button { bookmarks.open(folder, !isOpen) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary).rotationEffect(.degrees(isOpen ? 90 : 0)).frame(width: 10)
+                Image(systemName: "folder").foregroundStyle(.tint).frame(width: 16)
+                Text(name).lineLimit(1)
+                Spacer(minLength: 0)
+            }.bookmarkRow(depth: folder.count - 1)
+        }
+        .buttonStyle(.plain)
+        .background(Color.accentColor.opacity(isTargeted ? 0.35 : 0), in: .rect(cornerRadius: 6))
+        .dropDestination(for: URL.self) { urls, _ in browser.drop(urls, into: folder) } isTargeted: { isTargeted = $0 }
+        .hint(name)
+        .accessibilityLabel("폴더 \(name)").accessibilityValue("\(count)개, \(isOpen ? "펼침" : "접힘")")
+        .contextMenu {
+            Button("이 안에 새 폴더…") { browser.newBookmarkFolder(in: folder) }
+            Button("이름 바꾸기…") { browser.rename(folder) }
+            Menu("폴더 옮기기") {
+                if folder.count > 1 { Button("맨 위로") { move(into: []) } }
+                ForEach(bookmarks.folders.filter { !$0.starts(with: folder) && $0 != Array(folder.dropLast()) }, id: \.self) { target in
+                    Button(target.joined(separator: " / ")) { move(into: target) }
+                }
+            }
+            Divider()
+            Button("폴더만 없애기") { browser.report(bookmarks.dissolve(folder)) }
+            Button("폴더와 북마크 지우기…", role: .destructive) { browser.removeAll(in: folder) }
+        }
+    }
+
+    private func move(into parent: Bookmarks.Folder) {
+        if browser.report(bookmarks.move(folder, to: parent + [name])), !parent.isEmpty { bookmarks.open(parent) }
+    }
+}
+
+private struct PageRow: View {
+    let browser: BrowserWindow
+    let page: Bookmarks.Bookmark
+    let depth: Int
+    /// 찾은 결과에서는 어느 폴더의 것인지 보인다.
+    let showsFolder: Bool
+    private var name: String { page.title.isEmpty ? page.url.host() ?? page.url.absoluteString : page.title }
+    private func openInNewTab() { browser.store.open(page.url, select: false) }
+    private func open() {
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true { openInNewTab() } else { browser.openFromLibrary(page.url) }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "globe").foregroundStyle(.secondary).frame(width: 16)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).lineLimit(1)
+                if showsFolder, !page.folder.isEmpty { Text(page.folder.joined(separator: " / ")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+        }
+        // 폴더의 화살표만큼 들인다.
+        .padding(.leading, 16).bookmarkRow(depth: depth)
+        // 버튼으로 만들면 끌 수 없다.
+        .onTapGesture(perform: open)
+        .draggable(page.url)
+        .focusable(interactions: .activate)
+        .onKeyPress(.return) { open(); return .handled }
+        .onKeyPress(.space) { open(); return .handled }
+        .hint("\(name)\n\(page.url.absoluteString)")
+        .contextMenu {
+            Button("새 탭에서 열기", action: openInNewTab)
+            Divider()
+            Button("이름 바꾸기…") { browser.rename(page) }
+            FolderMenu(browser: browser, url: page.url, title: page.title)
+            Divider()
+            Button("북마크 지우기", role: .destructive) { browser.report(browser.store.bookmarks.remove(page.url)) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name).accessibilityValue(page.folder.isEmpty ? "" : "폴더 \(page.folder.joined(separator: ", "))")
+        .accessibilityAction { browser.openFromLibrary(page.url) }
+        .accessibilityAction(named: "새 탭에서 열기", openInNewTab)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// 페이지를 넣을 폴더를 고른다. 북마크가 아니면 넣으면서 북마크로 만든다.
+struct FolderMenu: View {
+    let browser: BrowserWindow
+    let url: URL
+    let title: String
+
+    var body: some View {
+        let bookmarks = browser.store.bookmarks, current = bookmarks[url]?.folder
+        Menu("폴더에 넣기") {
+            ForEach(bookmarks.folders.filter { $0 != current }, id: \.self) { folder in
+                Button(folder.joined(separator: " / ")) { put(in: folder) }
+            }
+            Divider()
+            if current?.isEmpty == false { Button("폴더에서 빼기") { put(in: []) } }
+            Button("새 폴더…") { browser.newBookmarkFolder(with: (url, title)) }
+        }
+    }
+    private func put(in folder: Bookmarks.Folder) { browser.report(browser.store.bookmarks.put(url, title: title, in: folder)) }
+}
+
+private extension View {
+    func bookmarkRow(depth: Int) -> some View {
+        // 아주 깊은 폴더도 이름이 보이게 들이는 폭을 묶는다.
+        padding(.leading, 6 + Double(min(depth, 6)) * 14).padding(.trailing, 6).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect)
+    }
+}
+
+extension BrowserWindow {
+    /// 저장하지 못했으면 알린다.
+    @discardableResult
+    func report(_ isSaved: Bool) -> Bool {
+        if !isSaved { notice = Notice("북마크를 저장하지 못했습니다. 디스크의 남은 공간을 확인하세요.") }
+        return isSaved
+    }
+
+    func newBookmarkFolder(in parent: Bookmarks.Folder = [], with page: (url: URL, title: String)? = nil) {
+        Task {
+            guard let name = await askName("새 북마크 폴더의 이름", "") else { return }
+            let folder = store.bookmarks.addFolder(name, in: parent)
+            guard report(folder != nil), let folder, let page else { return }
+            report(store.bookmarks.put(page.url, title: page.title, in: folder))
+        }
+    }
+    func rename(_ folder: Bookmarks.Folder) {
+        Task { if let name = await askName("북마크 폴더의 이름", folder.last ?? "") { report(store.bookmarks.rename(folder, name)) } }
+    }
+    func rename(_ page: Bookmarks.Bookmark) {
+        Task { if let title = await askName("북마크의 이름", page.title) { report(store.bookmarks.rename(page.url, title)) } }
+    }
+    func removeAll(in folder: Bookmarks.Folder) {
+        Task {
+            let count = store.bookmarks.count(in: folder)
+            guard await confirm("‘\(folder.last ?? "")’ 폴더를 지울까요?", "안에 든 북마크 \(count)개도 함께 지웁니다. 되돌릴 수 없습니다.", "지우기") else { return }
+            report(store.bookmarks.removeAll(in: folder))
+        }
+    }
+
+    /// 끌어다 놓은 북마크를 옮긴다. 페이지에서 끌어 온 링크면 새로 넣는다.
+    @discardableResult
+    func drop(_ urls: [URL], into folder: Bookmarks.Folder) -> Bool {
+        let urls = urls.filter { $0.recordable != nil }
+        return !urls.isEmpty && urls.allSatisfy { report(store.bookmarks.put($0, title: $0.host() ?? "", in: folder)) }
+    }
+}

@@ -15,8 +15,8 @@ final class BrowserWindow: NSObject {
     var showsActivityHistory = false
     var showsExtensions = false
     var showsTabFinder = false
-    /// 열려 있는 방문 기록이나 북마크 창.
-    var library: LibraryView.Section?
+    var showsHistory = false
+    var showsBookmarks = false
     let suggestions = AddressSuggestions()
     let hints = Hints()
     @ObservationIgnored let connections: Connections
@@ -25,9 +25,12 @@ final class BrowserWindow: NSObject {
     let describer: ScreenDescriber
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
-    private var isWide = true
+    static let sidebarWidth = 230.0, bookmarksWidth = 250.0, translatorWidth = 410.0, activityWidth = 270.0
+    /// 창의 너비. 옮길 때마다 화면을 다시 짜지 않게 20씩 끊는다.
+    private var width = 1280.0
+    private var isWide: Bool { width >= 860 }
     /// 번역과 AI 활동을 함께 놓아도 페이지가 보이는 너비.
-    private var fitsBoth = true
+    private var fitsBoth: Bool { width >= 1220 }
     @ObservationIgnored private var monitor: Any?
     /// 테스트에서는 바꿔 끼운다.
     @ObservationIgnored lazy var askName: (_ title: String, _ current: String) async -> String? = { [window] in
@@ -41,6 +44,11 @@ final class BrowserWindow: NSObject {
     private(set) var captionsFloat = false
     /// 전체 화면으로 보면서 자막을 켰으면 그 탭.
     var captionedFullscreen: Tab? { store.captions.state == .off ? nil : store.tabs.first(where: \.isFullscreen) }
+    /// 탭 목록. 북마크와 함께 놓아 페이지가 너무 좁아지면 북마크가 그 자리를 쓴다.
+    var sidebarShown: Bool {
+        let others = Self.sidebarWidth + Self.bookmarksWidth + (translatorShown ? Self.translatorWidth : 0) + (activityShown ? Self.activityWidth : 0)
+        return showsSidebar && (!showsBookmarks || width - others >= 380)
+    }
     var translatorShown: Bool { isWide && translator.isShown }
     var activityShown: Bool { isWide && (fitsBoth || !translator.isShown) && (activityChoice ?? !agents.sessions.isEmpty) }
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
@@ -101,13 +109,13 @@ final class BrowserWindow: NSObject {
         window.makeFirstResponder(tab.webView)
     }
 
-    @objc func openHistory() { library = .history }
-    @objc func openBookmarks() { library = .bookmarks }
+    @objc func openHistory() { showsHistory = true }
+    @objc func toggleBookmarks() { showsBookmarks.toggle() }
     @objc func toggleBookmark() {
         guard let tab = store.selected, tab.loadError == nil, let url = tab.url, url.recordable != nil else {
             return notice = Notice("이 페이지는 북마크에 넣을 수 없습니다.")
         }
-        store.bookmarks.toggle(url, title: tab.title)
+        report(store.bookmarks.toggle(url, title: tab.title))
     }
 
     /// 다른 앱에서 누른 링크. 웹 주소만 받는다.
@@ -136,7 +144,7 @@ final class BrowserWindow: NSObject {
 
     /// AI가 쓰는 탭은 건드리지 않고 새 탭에 연다.
     func openFromLibrary(_ url: URL) {
-        library = nil
+        showsHistory = false
         if store.selected?.rules.belongsToUser == true { go(url.absoluteString) } else { store.open(url, select: true) }
     }
 
@@ -206,7 +214,10 @@ final class BrowserWindow: NSObject {
         if let name = await askName("탭 묶음의 이름", group.name) { store.rename(group, name) }
     }
     @objc func focusAddress() { addressFocus += 1 }
-    @objc func toggleSidebar() { showsSidebar.toggle() }
+    @objc func toggleSidebar() {
+        // 북마크가 자리를 대신 쓰고 있으면 탭 목록으로 돌아간다.
+        if showsSidebar, !sidebarShown { showsBookmarks = false } else { showsSidebar.toggle() }
+    }
     @objc func openConnections() { showsConnections = true }
     @objc func checkSecurityUpdates() { Task { await security.checkNow() } }
     @objc func openExtensions() { showsExtensions = true }
@@ -311,8 +322,8 @@ final class BrowserWindow: NSObject {
         if !isWide { window.setContentSize(NSSize(width: 960, height: window.contentLayoutRect.height)) }
     }
     private func measure() {
-        isWide = window.frame.width >= 860
-        fitsBoth = window.frame.width >= 1220
+        let new = (window.frame.width / 20).rounded(.down) * 20
+        if new != width { width = new }
     }
     @objc func pauseAll() {
         for session in agents.sessions where session.connected { agents.pause(session, "일시정지") }

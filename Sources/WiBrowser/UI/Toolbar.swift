@@ -42,6 +42,7 @@ struct Toolbar: View {
                     }
                 if tab?.url?.recordable != nil {
                     IconButton(isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)") { browser.toggleBookmark() }
+                        .contextMenu { if let tab, let url = tab.url { FolderMenu(browser: browser, url: url, title: tab.title) } }
                 }
             }
             .padding(.leading, 10).padding(.trailing, 6)
@@ -69,8 +70,8 @@ struct Toolbar: View {
                 .background(ExtensionPopupAnchor(browser: browser))
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
-        // 사이드바를 접으면 창 버튼 자리를 비운다.
-        .padding(.leading, browser.showsSidebar ? 12 : 84)
+        // 왼쪽에 아무것도 없으면 창 버튼 자리를 비운다.
+        .padding(.leading, browser.sidebarShown || browser.showsBookmarks ? 12 : 84)
         .padding(.trailing, 12)
         .frame(height: 44)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
@@ -107,7 +108,7 @@ struct Toolbar: View {
         }
         Menu("확장 프로그램", systemImage: "puzzlepiece.extension") { ExtensionButtons(browser: browser) }
         Divider()
-        MenuButton("북마크 (⌥⌘B)", "book") { browser.openBookmarks() }
+        MenuButton("북마크 (⌥⌘B)", "book") { browser.toggleBookmarks() }
         MenuButton("방문 기록 (⌘Y)", "clock") { browser.openHistory() }
     }
 

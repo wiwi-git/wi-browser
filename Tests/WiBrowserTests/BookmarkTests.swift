@@ -3,7 +3,7 @@ import Testing
 
 @testable import WiBrowser
 
-/// 북마크 폴더.
+/// 북마크 폴더와 옆 패널.
 extension BrowserTests {
     private func url(_ name: String) -> URL { URL(string: "https://\(name).example/")! }
     /// 폴더는 `/`, 페이지는 들인 만큼 `-`를 붙여 보이는 차례대로.
@@ -60,5 +60,33 @@ extension BrowserTests {
             """)
         #expect(items.map(\.folder) == [[], ["일 & 집"], ["일 & 집", "안"], [], []])
         #expect(BookmarkImport.html("</DL></DL><A HREF='https://a.example/'>가</A>").count == 1, "짝이 맞지 않아도 읽는다")
+    }
+
+    @Test func 북마크_패널은_좁으면_탭_목록_자리를_쓰고_끌어다_놓으면_옮긴다() async throws {
+        let bookmarks = store.bookmarks
+        browser.window.setContentSize(NSSize(width: 1100, height: 600))
+        browser.windowDidResize(Notification(name: NSWindow.didResizeNotification))
+        browser.toggleBookmarks()
+        #expect(browser.showsBookmarks && browser.sidebarShown)
+        browser.window.setContentSize(NSSize(width: 700, height: 600))
+        browser.windowDidResize(Notification(name: NSWindow.didResizeNotification))
+        #expect(browser.showsBookmarks && !browser.sidebarShown)
+        browser.toggleSidebar()
+        #expect(!browser.showsBookmarks && browser.sidebarShown)
+
+        browser.askName = { _, _ in "일" }
+        browser.newBookmarkFolder(with: (url("a"), "가"))
+        await eventually("새 폴더에 넣음") { bookmarks[url("a")]?.folder == ["일"] }
+        #expect(browser.drop([url("a"), url("b")], into: []) && bookmarks.items.map(\.title) == ["b.example", "가"])
+        #expect(bookmarks.items.allSatisfy { $0.folder.isEmpty })
+        #expect(!browser.drop([URL(string: "javascript:alert(1)")!], into: ["일"]))
+        browser.drop([url("b")], into: ["일"])
+        browser.confirm = { _, _, _ in false }
+        browser.removeAll(in: ["일"])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(bookmarks.items.count == 2, "묻고 지운다")
+        browser.confirm = { _, _, _ in true }
+        browser.removeAll(in: ["일"])
+        await eventually("지움") { bookmarks.items.map(\.title) == ["가"] && bookmarks.folders.isEmpty }
     }
 }

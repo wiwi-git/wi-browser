@@ -74,7 +74,7 @@ struct NewTabPage: View {
             HStack {
                 Text("북마크").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if !store.bookmarks.items.isEmpty { Button("모두 보기") { browser.openBookmarks() }.buttonStyle(.link) }
+                if !store.bookmarks.items.isEmpty { Button("모두 보기") { browser.showsBookmarks = true }.buttonStyle(.link) }
             }
             if store.bookmarks.items.isEmpty {
                 Text("페이지에서 주소창의 별을 누르면(⌘D) 여기에 나옵니다.").foregroundStyle(.secondary)

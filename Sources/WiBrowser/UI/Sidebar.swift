@@ -16,7 +16,7 @@ struct Sidebar: View {
             ScrollViewReader { list in ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     header("내 탭") {
-                        Button("북마크", systemImage: "book") { browser.openBookmarks() }.hint("북마크 (⌥⌘B)")
+                        Button("북마크", systemImage: "book") { browser.toggleBookmarks() }.hint("북마크 (⌥⌘B)")
                         Button("열린 탭 찾기", systemImage: "magnifyingglass") { browser.findTab() }.hint("열린 탭 찾기 (⇧⌘F)")
                         Button("새 탭", systemImage: "plus") { browser.newTab() }.hint("새 탭 (⌘T)")
                     }

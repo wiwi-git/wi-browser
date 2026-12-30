@@ -68,7 +68,7 @@ enum MainMenu {
             own("방문 기록 보기", #selector(BrowserWindow.openHistory), "y"),
         ])
         add(menu, "북마크", [
-            own("북마크 보기", #selector(BrowserWindow.openBookmarks), "b", option: true),
+            own("북마크 패널", #selector(BrowserWindow.toggleBookmarks), "b", option: true),
             own("북마크 넣기/빼기", #selector(BrowserWindow.toggleBookmark), "d"),
         ])
         add(menu, "윈도우", [

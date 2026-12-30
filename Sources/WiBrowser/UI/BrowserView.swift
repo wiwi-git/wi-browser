@@ -5,8 +5,12 @@ struct BrowserView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if browser.showsSidebar {
-                Sidebar(browser: browser).frame(width: 230)
+            if browser.sidebarShown {
+                Sidebar(browser: browser).frame(width: BrowserWindow.sidebarWidth)
+                Divider()
+            }
+            if browser.showsBookmarks {
+                BookmarkPanel(browser: browser).frame(width: BrowserWindow.bookmarksWidth)
                 Divider()
             }
             VStack(spacing: 0) {
@@ -30,11 +34,11 @@ struct BrowserView: View {
             }
             if browser.translatorShown {
                 Divider()
-                TranslatorPanel(browser: browser).frame(width: 410)
+                TranslatorPanel(browser: browser).frame(width: BrowserWindow.translatorWidth)
             }
             if browser.activityShown {
                 Divider()
-                ActivityPanel(browser: browser).frame(width: 270)
+                ActivityPanel(browser: browser).frame(width: BrowserWindow.activityWidth)
             }
         }
         .overlay { HintLayer(hints: browser.hints) }
@@ -49,7 +53,7 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $browser.showsExtensions) { ExtensionsView(browser: browser) }
         .sheet(isPresented: $browser.showsTabFinder) { TabFinder(browser: browser) }
-        .sheet(item: $browser.library) { LibraryView(browser: browser, section: $0) }
+        .sheet(isPresented: $browser.showsHistory) { HistoryView(browser: browser) }
     }
 }
 

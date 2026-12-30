@@ -45,6 +45,6 @@ extension BrowserTests {
         #expect(Set(keys).count == keys.count)
         let item = try #require(items.first { $0.keyEquivalent == "b" && $0.keyEquivalentModifierMask == [.command, .option] })
         NSApp.sendAction(try #require(item.action), to: item.target, from: item)
-        #expect(browser.library == .bookmarks)
+        #expect(browser.showsBookmarks)
     }
 }
