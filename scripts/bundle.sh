@@ -25,6 +25,8 @@ if grep -q '\$(' "$app/Contents/Info.plist"; then
   echo "Info.plist에 채우지 못한 값이 있습니다." >&2
   exit 1
 fi
+# 시험하려고 만든 앱이 이 맥의 링크를 가로채지 않게, 배포용에만 브라우저라고 적는다.
+if [ "$config" != release ]; then plutil -remove CFBundleURLTypes "$app/Contents/Info.plist"; fi
 mkdir -p "$app/Contents/Resources"
 if ! message="$(xcrun actool Sources/WiBrowser/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon \
   --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null 2>&1)" ||

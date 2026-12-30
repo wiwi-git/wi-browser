@@ -4,6 +4,9 @@ import WiProtocol
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var browser: BrowserWindow?
+    /// 탭을 되살린 뒤에 연다. 링크를 눌러 앱이 켜지면 창보다 먼저 온다.
+    private var ready: Task<Void, Never>?
+    private var waiting: [URL] = []
     private var terminate: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -16,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await store.extensions.start(within: .seconds(8))
             store.restore()
         }
+        self.ready = ready
+        open(waiting)
         // 이미 켜진 앱이 있으면 여기서 끝난다. 그 앱이 쓰는 파일과 소켓을 건드리기 전이어야 한다.
         do {
             try ControlServer(router: ToolRouter(agents: agents), ready: ready).start()
@@ -36,6 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.followsAI = CommandLine.arguments.contains("--follow-ai")
         if CommandLine.arguments.contains("--connections") { browser.openConnections() }
         if CommandLine.arguments.contains("--on-top") { browser.window.orderFrontRegardless() }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if ready == nil { waiting += urls } else { open(urls) }
+    }
+    private func open(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        Task {
+            await ready?.value
+            browser?.openFromOtherApp(urls)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

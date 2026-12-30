@@ -106,6 +106,34 @@ final class BrowserWindow: NSObject {
         store.bookmarks.toggle(url, title: tab.title)
     }
 
+    /// 다른 앱에서 누른 링크. 웹 주소만 받는다.
+    func openFromOtherApp(_ urls: [URL]) {
+        let pages = urls.filter { ["http", "https"].contains($0.scheme?.lowercased()) }
+        guard !pages.isEmpty else { return }
+        for url in pages { store.open(url, select: true) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// 바꿀지는 macOS가 사용자에게 다시 묻는다.
+    @objc func becomeDefault() {
+        Task {
+            let app = Bundle.main.bundleURL
+            if NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)?.standardizedFileURL == app.standardizedFileURL {
+                return notice = Notice("이미 기본 브라우저입니다.")
+            }
+            guard Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") != nil else {
+                return notice = Notice("개발용 앱은 기본 브라우저로 쓸 수 없습니다. 설치한 앱에서 바꿔 주세요.")
+            }
+            do {
+                for scheme in ["http", "https"] { try await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: scheme) }
+                notice = Notice("기본 브라우저로 정했습니다.")
+            } catch {
+                notice = Notice("기본 브라우저를 바꾸지 않았습니다.")
+            }
+        }
+    }
+
     /// AI가 쓰는 탭은 건드리지 않고 새 탭에 연다.
     func openFromLibrary(_ url: URL) {
         library = nil

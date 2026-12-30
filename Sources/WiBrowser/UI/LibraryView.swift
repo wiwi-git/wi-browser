@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 방문 기록과 북마크를 찾고, 열고, 지운다.
 struct LibraryView: View {
@@ -16,6 +17,11 @@ struct LibraryView: View {
     @State var section: Section
     @State private var query = ""
     @State private var confirmsClear = false
+    /// 가져오기를 눌렀을 때 찾은 브라우저.
+    @State private var sources: [BookmarkImport.Source] = []
+    @State private var picksSource = false
+    @State private var picksFile = false
+    @State private var importResult: String?
     @FocusState private var searching: Bool
     private var store: TabStore { browser.store }
 
@@ -39,12 +45,29 @@ struct LibraryView: View {
                 if section == .history {
                     Button("기록 모두 지우기…", role: .destructive) { confirmsClear = true }.disabled(store.history.visits.isEmpty)
                 }
+                if section == .bookmarks {
+                    Button("가져오기…") {
+                        sources = BookmarkImport.sources()
+                        picksSource = true
+                    }
+                    if let importResult { Text(importResult).font(.callout).foregroundStyle(.secondary) }
+                }
                 Spacer()
                 Button("닫기") { browser.library = nil }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(20).frame(width: 640, height: 520)
         .onAppear { searching = true }
+        .confirmationDialog("어디에서 북마크를 가져올까요?", isPresented: $picksSource) {
+            ForEach(sources) { source in Button(source.name) { take(source.file) } }
+            Button("내보낸 HTML 파일…") { picksFile = true }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("Safari와 Firefox는 그 앱에서 북마크를 HTML 파일로 내보낸 뒤 고르세요. 폴더는 나누지 않고 한 줄로 넣습니다.")
+        }
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.html]) { result in
+            if case .success(let file) = result { take(file) }
+        }
         .confirmationDialog("방문 기록을 모두 지울까요?", isPresented: $confirmsClear) {
             Button("모두 지우기", role: .destructive) { store.clearHistory() }
             Button("취소", role: .cancel) {}
@@ -53,10 +76,20 @@ struct LibraryView: View {
         }
     }
 
+    private func take(_ file: URL) {
+        do {
+            let found = try BookmarkImport.read(file), count = store.bookmarks.add(found)
+            importResult = found.isEmpty ? "북마크를 찾지 못했습니다." : count == 0 ? "모두 이미 있는 북마크입니다." : "\(count)개를 가져왔습니다."
+        } catch {
+            importResult = "파일을 읽지 못했습니다."
+        }
+        Announcer.say(importResult ?? "")
+    }
+
     @ViewBuilder private var list: some View {
         let rows = rows
         if rows.isEmpty {
-            Text(!query.isEmpty ? "찾는 페이지가 없습니다." : section == .history ? "방문 기록이 없습니다." : "북마크가 없습니다. 주소창 옆의 별을 누르면 들어갑니다.")
+            Text(!query.isEmpty ? "찾는 페이지가 없습니다." : section == .history ? "방문 기록이 없습니다." : "북마크가 없습니다. 주소창 옆의 별을 누르거나, 아래에서 다른 브라우저의 것을 가져오세요.")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView { LazyVStack(spacing: 0) { ForEach(rows) { row($0) } } }

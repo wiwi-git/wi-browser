@@ -18,6 +18,7 @@ enum MainMenu {
         add(menu, "wi-browser", [
             own("AI 앱 연결…", #selector(BrowserWindow.openConnections), ","),
             own("확장 프로그램…", #selector(BrowserWindow.openExtensions)),
+            own("기본 브라우저로 설정…", #selector(BrowserWindow.becomeDefault)),
             own("macOS·Safari 보안 업데이트 확인", #selector(BrowserWindow.checkSecurityUpdates)),
             Item(title: "wi-browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
             Item(title: "wi-browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
@@ -63,7 +64,7 @@ enum MainMenu {
         ])
         add(menu, "방문 기록", [
             own("방문 기록 보기", #selector(BrowserWindow.openHistory), "y"),
-            own("북마크 보기", #selector(BrowserWindow.openBookmarks)),
+            own("북마크 보기와 가져오기", #selector(BrowserWindow.openBookmarks)),
             own("북마크 넣기/빼기", #selector(BrowserWindow.toggleBookmark), "d"),
         ])
         add(menu, "윈도우", [
