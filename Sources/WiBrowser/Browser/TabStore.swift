@@ -242,6 +242,7 @@ final class TabStore {
         if justOpened === tab { justOpened = nil }
         extensions.didClose(tab)
         readAloud.stop(for: tab.webView)
+        floatingVideo.didClose(tab)
         tab.webView.stopLoading()
         tab.webView.navigationDelegate = nil
         tab.webView.uiDelegate = nil

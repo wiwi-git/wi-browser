@@ -7,6 +7,10 @@ final class FloatingVideo {
     enum Outcome { case opened, closed, noVideo, refused, busy }
     private(set) weak var tab: Tab?
     @ObservationIgnored private var isBusy = false
+    /// 띄우는 중인 탭. 그사이 닫히거나 주인이 바뀌면 비운다.
+    @ObservationIgnored private weak var opening: Tab?
+    /// 띄울 때마다 바뀐다. 앞서 띄운 창의 소식이 늦게 와도 지금 창의 상태를 지우지 않는다.
+    @ObservationIgnored private var turn = 0
     /// 창이 뜨거나 닫히는 움직임이 끝나기 전에 온 요청은 맥이 버린다.
     @ObservationIgnored private var readyAt = ContinuousClock.now
 
@@ -17,28 +21,33 @@ final class FloatingVideo {
         defer { isBusy = false }
         try? await Task.sleep(until: readyAt)
         if let open = self.tab {
-            self.tab = nil
-            for frame in await open.webView.allFrames where await run(Self.close, in: frame, of: open.webView) == 1 {
-                readyAt = .now + .seconds(1)
-                return .closed
-            }
-            // 방금 닫혔다. 새로 띄운다.
+            await close(open)
+            return .closed
         }
         guard let tab else { return .noVideo }
+        opening = tab
+        defer { opening = nil }
+        // 답하지 않는 광고 프레임이 있어도 나머지에서 찾도록 한꺼번에 묻는다.
+        let asked = await tab.webView.allFrames.map { ($0, answer(to: Self.measure, in: $0, of: tab.webView, within: .seconds(1))) }
         var best: (frame: WKFrameInfo?, area: Double) = (nil, 0)
-        for frame in await tab.webView.allFrames {
-            let area = await run(Self.measure, in: frame, of: tab.webView)
+        for (frame, area) in asked {
+            let area = await first(area) ?? 0
             if area > best.area { best = (frame, area) }
         }
-        guard best.area > 0 else { return .noVideo }
-        guard await run(Self.open, in: best.frame, of: tab.webView) == 1 else { return .refused }
-        self.tab = tab
+        guard best.area > 0, opening === tab else { return .noVideo }
+        let isOpen = await first(answer(to: Self.open, in: best.frame, of: tab.webView, within: .seconds(4))) == 1
         readyAt = .now + .seconds(1)
-        // 작은 창의 버튼으로 닫아도 알아챈다.
-        Task { [weak self, weak tab] in
-            guard let webView = tab?.webView else { return }
-            _ = await self?.run(Self.untilClosed, in: best.frame, of: webView)
-            if let self, self.tab === tab { self.tab = nil }
+        guard isOpen, opening === tab else {
+            tab.webView.closeAllMediaPresentations {}
+            return .refused
+        }
+        self.tab = tab
+        turn += 1
+        // 작은 창의 버튼으로 닫아도 알아챈다. 기다리는 동안 웹뷰를 붙잡지 않는다.
+        let closed = answer(to: Self.untilClosed, in: best.frame, of: tab.webView)
+        Task { [weak self, turn] in
+            for await _ in closed {}
+            if let self, self.turn == turn { self.tab = nil }
         }
         return .opened
     }
@@ -48,9 +57,44 @@ final class FloatingVideo {
         if self.tab === tab { self.tab = nil }
     }
 
-    private func run(_ script: String, in frame: WKFrameInfo?, of webView: WKWebView) async -> Double {
-        let result = try? await webView.callAsyncJavaScript(Self.find + script, in: frame, contentWorld: Self.world)
-        return (result as? NSNumber)?.doubleValue ?? 0
+    /// 탭을 닫거나 주인을 바꾸기 전에 부른다. 그대로 두면 닫은 페이지가 작은 창에서 계속 돈다.
+    func didClose(_ tab: Tab) {
+        if opening === tab { opening = nil }
+        guard self.tab === tab else { return }
+        self.tab = nil
+        readyAt = .now + .seconds(1)
+        tab.webView.closeAllMediaPresentations {}
+    }
+
+    /// WebKit이 닫으므로 페이지가 멈췄어도 된다.
+    private func close(_ tab: Tab) async {
+        self.tab = nil
+        readyAt = .now + .seconds(1)
+        let (done, signal) = AsyncStream.makeStream(of: Void.self)
+        tab.webView.closeAllMediaPresentations { signal.finish() }
+        end(signal, after: .seconds(3))
+        for await _ in done {}
+    }
+
+    /// 스크립트의 답. 페이지가 멈춰 답하지 않으면 `limit` 뒤에 답 없이 끝난다.
+    private func answer(to script: String, in frame: WKFrameInfo?, of webView: WKWebView, within limit: Duration? = nil) -> AsyncStream<Double> {
+        let (answers, signal) = AsyncStream.makeStream(of: Double.self)
+        webView.callAsyncJavaScript(Self.find + script, in: frame, in: Self.world) { result in
+            if case .success(let value) = result { signal.yield((value as? NSNumber)?.doubleValue ?? 0) }
+            signal.finish()
+        }
+        if let limit { end(signal, after: limit) }
+        return answers
+    }
+    private func first(_ answers: AsyncStream<Double>) async -> Double? {
+        for await answer in answers { return answer }
+        return nil
+    }
+    private func end<T>(_ signal: AsyncStream<T>.Continuation, after limit: Duration) {
+        Task {
+            try? await Task.sleep(for: limit)
+            signal.finish()
+        }
     }
 
     private static let world = WKContentWorld.world(name: "wi-video")
@@ -70,27 +114,23 @@ final class FloatingVideo {
             return area * (v.paused ? 1 : 1000);
         };
         const best = videos.map(v => [score(v), v]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0])[0];
-        const wait = async (v, on) => {
-            const end = performance.now() + 3000;
-            while (performance.now() < end && (v.webkitPresentationMode === 'picture-in-picture') !== on) await new Promise(r => setTimeout(r, 50));
-            return (v.webkitPresentationMode === 'picture-in-picture') === on ? 1 : 0;
-        };
+        const floats = v => v.webkitPresentationMode === 'picture-in-picture';
 
         """
     private static let measure = "return best ? best[0] : 0;"
-    private static let open = "if (!best) return 0; best[1].webkitSetPresentationMode('picture-in-picture'); return await wait(best[1], true);"
+    private static let open = """
+        if (!best) return 0;
+        const video = best[1], end = performance.now() + 3000;
+        video.webkitSetPresentationMode('picture-in-picture');
+        while (performance.now() < end && !floats(video)) await new Promise(r => setTimeout(r, 50));
+        return floats(video) ? 1 : 0;
+        """
     private static let untilClosed = """
-        const shown = videos.find(v => v.webkitPresentationMode === 'picture-in-picture');
+        const shown = videos.find(floats);
         if (shown) await new Promise(done => shown.addEventListener('webkitpresentationmodechanged', () => {
-            if (shown.webkitPresentationMode !== 'picture-in-picture') done();
+            if (!floats(shown)) done();
         }));
         return 1;
-        """
-    private static let close = """
-        const shown = videos.find(v => v.webkitPresentationMode === 'picture-in-picture');
-        if (!shown) return 0;
-        shown.webkitSetPresentationMode('inline');
-        return await wait(shown, false);
         """
 }
 
@@ -107,18 +147,28 @@ extension WKWebView {
     fileprivate var allFrames: [WKFrameInfo?] {
         get async {
             guard responds(to: Selector(("_frames:"))) else { return [nil] }
-            let root: NSObject? = await withCheckedContinuation { done in
-                let answer: @convention(block) (NSObject?) -> Void = { tree in
-                    nonisolated(unsafe) let tree = tree
-                    done.resume(returning: tree)
-                }
-                perform(Selector(("_frames:")), with: answer)
+            // 페이지가 멈췄으면 답이 오지 않는다.
+            let (trees, signal) = AsyncStream.makeStream(of: NSObject?.self)
+            let answer: @convention(block) (NSObject?) -> Void = { tree in
+                nonisolated(unsafe) let tree = tree
+                signal.yield(tree)
+                signal.finish()
             }
+            perform(Selector(("_frames:")), with: answer)
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                signal.finish()
+            }
+            var root: NSObject?
+            for await tree in trees { root = tree }
             func flat(_ node: NSObject) -> [WKFrameInfo?] {
-                let children = node.value(forKey: "childFrames") as? [NSObject] ?? []
-                return [node.value(forKey: "info") as? WKFrameInfo] + children.flatMap(flat)
+                // 없는 이름을 읽으면 앱이 죽는다.
+                func read(_ key: String) -> Any? { node.responds(to: Selector((key))) ? node.value(forKey: key) : nil }
+                let info = (read("info") as? WKFrameInfo).map { [$0] } ?? []
+                return info + (read("childFrames") as? [NSObject] ?? []).flatMap(flat)
             }
-            return root.map(flat) ?? [nil]
+            let frames = root.map(flat) ?? []
+            return frames.isEmpty ? [nil] : frames
         }
     }
 }
