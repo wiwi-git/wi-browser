@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Sidebar: View {
     let browser: BrowserWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var store: TabStore { browser.store }
 
     /// AI의 탭은 연결별로 묶는다.
@@ -26,7 +27,7 @@ struct Sidebar: View {
                     }
                 }.padding(8)
             }
-            .onChange(of: store.justOpened?.id) { _, id in if let id { withAnimation { list.scrollTo("탭 \(id)") } } }
+            .onChange(of: store.justOpened?.id) { _, id in if let id { withAnimation(reduceMotion ? nil : .default) { list.scrollTo("탭 \(id)") } } }
             }
             if !store.downloads.items.isEmpty { DownloadList(downloads: store.downloads) }
         }
@@ -48,6 +49,7 @@ private struct TabRow: View {
     let store: TabStore
     @State private var hovering = false
     @State private var flashes = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 그림으로만 보이는 것을 말로 옮긴다.
     private var status: String {
         [
@@ -80,7 +82,8 @@ private struct TabRow: View {
         .background(Color.accentColor.opacity(flashes ? 0.7 : 0), in: .rect(cornerRadius: 7))
         // 새로 열린 탭은 잠깐 밝혔다가 서서히 되돌린다.
         .task(id: store.justOpened?.id) {
-            guard store.justOpened === tab else { return }
+            // 움직임을 줄였으면 번쩍이지 않는다. 안 본 탭의 점과 아래 알림은 그대로 보인다.
+            guard store.justOpened === tab, !reduceMotion else { return }
             flashes = true
             try? await Task.sleep(for: .seconds(0.3))
             withAnimation(.easeOut(duration: 1.2)) { flashes = false }

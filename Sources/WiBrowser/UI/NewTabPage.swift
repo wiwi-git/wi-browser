@@ -128,6 +128,7 @@ private struct BookmarkTile: View {
 /// 탭이 새로 열렸다고 잠깐 알린다. 뒤에 열린 탭은 바로 볼 수 있게 한다.
 struct NewTabNotice: View {
     let store: TabStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -138,7 +139,10 @@ struct NewTabNotice: View {
                         Text("새 탭을 열었습니다")
                     } else {
                         Text("뒤에 새 탭을 열었습니다: \(tab.label)").lineLimit(1).truncationMode(.middle)
-                        Button("보기") { store.select(tab) }.buttonStyle(.link)
+                        Button("보기") {
+                            store.dismissNotice()
+                            store.select(tab)
+                        }.buttonStyle(.link)
                     }
                 }
                 .padding(.horizontal, 16).frame(height: 36).frame(maxWidth: 420).fixedSize()
@@ -148,13 +152,13 @@ struct NewTabNotice: View {
                 .padding(.bottom, 18)
                 // 누를 것이 없을 때는 아래의 북마크를 막지 않는다.
                 .allowsHitTesting(tab !== store.selected)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: store.justOpened?.id)
         .task(id: store.justOpened?.id) {
             guard let tab = store.justOpened else { return }
-            Announcer.say(tab === store.selected ? "새 탭을 열었습니다" : "뒤에 새 탭을 열었습니다")
+            Announcer.say(tab === store.selected ? "새 탭을 열었습니다" : "뒤에 새 탭을 열었습니다: \(tab.label)")
             try? await Task.sleep(for: .seconds(tab === store.selected ? 1.8 : 4))
             if !Task.isCancelled { store.dismissNotice() }
         }

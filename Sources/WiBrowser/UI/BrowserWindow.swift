@@ -30,6 +30,8 @@ final class BrowserWindow: NSObject {
     @ObservationIgnored private var monitor: Any?
     var translatorShown: Bool { isWide && translator.isShown }
     var activityShown: Bool { isWide && (fitsBoth || !translator.isShown) && (activityChoice ?? !agents.sessions.isEmpty) }
+    /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
+    var notice: Notice?
     var findText = ""
     var findMissed = false
     /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
@@ -69,7 +71,10 @@ final class BrowserWindow: NSObject {
     private var page: WKWebView? { store.selected?.webView }
 
     func go(_ text: String) {
-        guard let tab = store.selected, let url = AddressInput.url(from: text) else { return NSSound.beep() }
+        guard let tab = store.selected, let url = AddressInput.url(from: text) else {
+            return notice = Notice("열 수 없는 주소입니다. 주소나 검색할 말을 다시 확인해 주세요.")
+        }
+        notice = nil
         tab.clearError()
         tab.webView.load(URLRequest(url: url))
         window.makeFirstResponder(tab.webView)
@@ -78,7 +83,9 @@ final class BrowserWindow: NSObject {
     @objc func openHistory() { library = .history }
     @objc func openBookmarks() { library = .bookmarks }
     @objc func toggleBookmark() {
-        guard let tab = store.selected, tab.loadError == nil, let url = tab.url, url.recordable != nil else { return NSSound.beep() }
+        guard let tab = store.selected, tab.loadError == nil, let url = tab.url, url.recordable != nil else {
+            return notice = Notice("이 페이지는 북마크에 넣을 수 없습니다.")
+        }
         store.bookmarks.toggle(url, title: tab.title)
     }
 
@@ -113,10 +120,11 @@ final class BrowserWindow: NSObject {
         if show, !fitsBoth { translator.hide() }
     }
 
-    /// 읽고 있으면 멈추거나 이어 읽고, 아니면 보고 있는 페이지를 읽는다.
+    /// 보고 있는 페이지를 읽는다. 이미 읽고 있으면 멈추거나 이어 읽는다.
     @objc func readAloud() {
         let readAloud = store.readAloud
-        if readAloud.state != .idle { return readAloud.toggle() }
+        // 읽을 것이 없는 새 탭에서는 다른 탭의 읽기를 멈추거나 잇는다.
+        if readAloud.isOn(store.selected) || store.selected?.isBlank != false { return readAloud.toggle() }
         describer.stopSpeaking()
         if let tab = store.selected { Task { await readAloud.start(tab) } }
     }
@@ -158,7 +166,10 @@ final class BrowserWindow: NSObject {
         translator.show()
     }
     @objc func translateSelection() {
-        guard let text = (page as? UserMenuWebView)?.selectedText else { return NSSound.beep() }
+        guard let text = (page as? UserMenuWebView)?.selectedText else {
+            return notice = Notice("페이지에서 번역할 글을 먼저 골라 주세요.")
+        }
+        notice = nil
         translate(text)
     }
     private func translate(_ text: String) {
@@ -266,6 +277,8 @@ final class BrowserWindow: NSObject {
         configuration.backwards = backwards
         configuration.wraps = true
         findMissed = (try? await page.find(findText, configuration: configuration))?.matchFound != true
+        // 다시 찾아도 없으면 그때마다 알린다.
+        if findMissed { Announcer.say("찾는 글이 없습니다") }
     }
 }
 

@@ -158,6 +158,6 @@ extension BrowserTests {
         _ = try await tab.webView.callAsyncJavaScript("document.querySelector('main').remove()", contentWorld: .page)
         speech.finish()
         await eventually("멈춤") { reader.state == .idle }
-        #expect(reader.problem?.contains("바뀌어") == true)
+        #expect(reader.problem?.text.contains("바뀌어") == true)
     }
 }

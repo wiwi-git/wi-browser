@@ -35,6 +35,8 @@ WiBrowser.app
 | 본문 크게 보기 | `Browser/Reader`(크기와 색), `Page/ReaderScript`(본문을 옮겨 페이지 위에 덮기), 화면은 `UI/ReaderBar`. 본문은 소리로 읽기와 같은 `ArticleScript.pickRoot`로 고른다. 링크를 뺀 긴 글이 모인 곳을 고르고, 같은 사이트의 프레임 안도 본다 |
 | 사이트별 확대 | `Browser/SiteZoom` |
 | 화면 설명 | `UI/ScreenDescriber`(허락, 물음, 상태), `Integrations/ClaudeCode`(실행과 답 읽기), `Page/Screenshot.forUser`(찍기), `Page/SecretScript`(가릴 곳), 화면은 `UI/DescriptionCard`. 다른 AI를 쓰려면 `PictureModel`을 하나 더 만든다 |
+| 하지 못한 이유 알리기 | `Browser/Notice`를 만들고 `UI/FloatingBar`의 `NoticeBar`로 보인다. 소리로만 알리지 않는다. 메뉴와 단축키의 것은 `BrowserWindow.notice`에 넣는다 |
+| 움직임 | 새 움직임은 `accessibilityReduceMotion`이면 뺀다. 상태에 따라 그림이 바뀌는 버튼은 하나로 두고 그림만 바꾼다. 바꿔 끼우면 초점을 잃는다 |
 | VoiceOver | 저절로 나타나는 것은 `UI/Announcer`로 알린다. 그림뿐인 버튼에는 `accessibilityLabel`을 단다. 여러 뷰를 하나로 묶으면 `accessibilityAction`은 묶은 뒤에 단다 |
 | 보안 업데이트 알림 | `Browser/SecurityUpdates`(피드 받기와 버전 견주기), 화면은 `UI/RequestBars`의 `SecurityBar` |
 | 다른 AI 앱 연결 | `Integrations` |

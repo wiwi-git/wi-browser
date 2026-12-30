@@ -28,7 +28,8 @@ struct BrowserView: View {
                             NewTabNotice(store: browser.store)
                             ReaderBar(browser: browser)
                             DescriptionCard(browser: browser)
-                            ReadAloudBar(readAloud: browser.store.readAloud)
+                            ReadAloudBar(browser: browser)
+                            if let notice = browser.notice { NoticeBar(notice: notice) { browser.notice = nil } }
                         }
                     }
                     .overlay(alignment: .top) { RequestBars(browser: browser) }

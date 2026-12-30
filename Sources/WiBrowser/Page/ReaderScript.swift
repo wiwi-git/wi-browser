@@ -17,6 +17,13 @@ enum ReaderScript {
         return result as? Bool == true
     }
 
+    /// 페이지가 거듭 지워 더는 덮지 못하면 부른다. 웹뷰를 붙잡지 않는다.
+    static func whenRemoved(from webView: WKWebView, _ removed: @escaping @MainActor () -> Void) {
+        webView.callAsyncJavaScript("return await globalThis.__reader?.removed", arguments: [:], in: nil, in: ArticleScript.world) { result in
+            if case .success(let value) = result, value as? Bool == true { removed() }
+        }
+    }
+
     static func apply(_ look: Look, in webView: WKWebView) {
         webView.callAsyncJavaScript(
             "globalThis.__reader?.look(size, back, text, link)", arguments: arguments(look, webView), in: nil, in: ArticleScript.world) { _ in }
@@ -131,15 +138,22 @@ enum ReaderScript {
       page.getBoundingClientRect();
       page.focus({ preventScroll: true });
     };
-    // 페이지가 문서를 다시 그리며 지우면 되돌린다. 거듭 지우면 그대로 둔다.
-    let lives = 5;
-    const watcher = new MutationObserver(() => { if (!host.isConnected && lives-- > 0) show(); });
+    // 페이지가 문서를 다시 그리며 지우면 되돌린다. 거듭 지우면 그만두고 앱에 알린다.
+    let lives = 5, tell;
+    const removed = new Promise(done => tell = done);
+    const watcher = new MutationObserver(() => {
+      if (host.isConnected) return;
+      if (lives-- > 0) return show();
+      tell(true);
+      close();
+    });
     const leave = () => {
       watcher.disconnect();
       removeEventListener('pagehide', leave);
       host.remove();
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== still);
       delete globalThis.__reader;
+      tell(false);
     };
     // 모달을 닫으면 WebKit이 보던 자리로 포커스를 돌려준다.
     const close = () => { if (page.open) page.close(); leave(); };
@@ -154,7 +168,7 @@ enum ReaderScript {
       // 글자 크기를 바꿔도 읽던 자리에 있게 한다.
       page.scrollTop = y * page.scrollHeight;
     };
-    globalThis.__reader = { article, page, shadow, look, close };
+    globalThis.__reader = { article, page, shadow, look, close, removed };
     // 뒤로 가기로 돌아왔을 때 덮인 채로 나오지 않게 한다.
     addEventListener('pagehide', leave);
     look(size, back, text, link);

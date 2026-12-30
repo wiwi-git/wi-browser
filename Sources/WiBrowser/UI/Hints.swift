@@ -47,14 +47,20 @@ private struct HintSource: ViewModifier {
     @Environment(Hints.self) private var hints: Hints?
     @State private var id = UUID()
     @State private var frame = CGRect.zero
+    /// 키보드로 버튼에 온 사람에게도 뜬다.
+    @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-            .onHover { inside in
-                if inside { hints?.enter(.init(owner: id, text: text, anchor: frame)) } else { hints?.leave(id) }
-            }
+            .focused($focused)
+            .onHover(perform: show)
+            .onChange(of: focused) { show(focused) }
             .onDisappear { hints?.leave(id) }
+    }
+
+    private func show(_ isHere: Bool) {
+        if isHere { hints?.enter(.init(owner: id, text: text, anchor: frame)) } else { hints?.leave(id) }
     }
 }
 
@@ -69,14 +75,18 @@ struct HintLayer: View {
                 let window = area.frame(in: .global), below = hint.anchor.maxY + 6
                 let y = below + size.height > window.maxY - 6 ? hint.anchor.minY - 6 - size.height : below
                 let x = min(max(hint.anchor.midX - size.width / 2, window.minX + 6), max(window.maxX - size.width - 6, window.minX + 6))
-                Text(hint.text)
-                    .font(.callout).lineLimit(4)
+                // 짧으면 글만큼, 길면 300까지 넓히고 줄을 바꾼다. 실제로 그려질 크기를 재야 버튼을 덮지 않는다.
+                ViewThatFits(in: .horizontal) {
+                    Text(hint.text).fixedSize()
+                    Text(hint.text).lineLimit(4).frame(width: 282, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                }
+                    .font(.callout)
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.separator) }
                     .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-                    .frame(maxWidth: 300, alignment: .leading).fixedSize()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                    .frame(width: 300, height: 200, alignment: .topLeading)
                     .offset(x: x - window.minX, y: y - window.minY)
                     // 크기를 재기 전 한 번은 엉뚱한 자리에 그려진다.
                     .opacity(size == .zero ? 0 : 1)

@@ -11,10 +11,9 @@ struct Toolbar: View {
             IconButton("sidebar.left", "사이드바 (⇧⌘S)") { browser.toggleSidebar() }
             IconButton("chevron.left", "뒤로 (⌘[)", isEnabled: tab?.canGoBack == true) { browser.back() }
             IconButton("chevron.right", "앞으로 (⌘])", isEnabled: tab?.canGoForward == true) { browser.forward() }
-            if tab?.isLoading == true {
-                IconButton("xmark", "불러오기 중지") { browser.stop() }
-            } else {
-                IconButton("arrow.clockwise", "새로고침 (⌘R)") { browser.reload() }
+            // 버튼을 바꿔 끼우면 키보드와 VoiceOver가 있던 자리를 잃는다.
+            IconButton(tab?.isLoading == true ? "xmark" : "arrow.clockwise", tab?.isLoading == true ? "불러오기 중지" : "새로고침 (⌘R)") {
+                if tab?.isLoading == true { browser.stop() } else { browser.reload() }
             }
             HStack(spacing: 6) {
                 if tab?.profile == .ai {
@@ -55,7 +54,7 @@ struct Toolbar: View {
                 IconButton("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
             IconButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
-            IconButton("speaker.wave.2", "본문 소리로 읽기 (⇧⌘R)", isEnabled: tab?.isBlank == false) { browser.readAloud() }
+            IconButton("speaker.wave.2", readingLabel, isEnabled: tab?.isBlank == false) { browser.readAloud() }
             IconButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", isEnabled: tab?.isBlank == false) { browser.describeScreen() }
             IconButton("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
@@ -74,6 +73,11 @@ struct Toolbar: View {
     }
 
     private static let unencrypted = "주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요."
+    private var readingLabel: String {
+        let readAloud = browser.store.readAloud
+        guard readAloud.isOn(tab) else { return "본문 소리로 읽기 (⇧⌘R)" }
+        return readAloud.state == .paused ? "이어 읽기 (⇧⌘R)" : "읽기 멈춤 (⇧⌘R)"
+    }
     private var isBookmarked: Bool { browser.store.bookmarks.contains(tab?.url) }
 
     /// 사용자가 쓴 글에만 제안한다. 앱이 채운 주소에는 띄우지 않는다.
@@ -105,6 +109,5 @@ struct FindBar: View {
         .padding(.horizontal, 12).padding(.bottom, 8)
         .onChange(of: browser.findFocus, initial: true) { focused = true }
         .onChange(of: browser.findText) { browser.findMissed = false }
-        .onChange(of: browser.findMissed) { if browser.findMissed { Announcer.say("찾는 글이 없습니다") } }
     }
 }

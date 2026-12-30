@@ -32,9 +32,8 @@ final class Reader {
 
     static let sizes = [20.0, 24, 28, 34, 40, 48, 58, 70]
     private(set) var style: Style
-    enum Problem { case notUserTab, noPage, noArticle }
     /// 열지 못한 이유.
-    private(set) var problem: Problem?
+    private(set) var problem: Notice?
     /// 여는 중인 탭과 그 차례.
     @ObservationIgnored private var opening: [Int: Int] = [:]
     @ObservationIgnored private var turn = 0
@@ -48,8 +47,8 @@ final class Reader {
     func open(_ tab: Tab) async {
         problem = nil
         // AI가 쓰는 탭을 덮으면 AI가 페이지 대신 이 화면을 누른다.
-        guard tab.rules.belongsToUser else { return problem = .notUserTab }
-        guard !tab.isBlank, tab.loadError == nil, !tab.page.isUnsafe, let url = tab.webView.url else { return problem = .noPage }
+        guard tab.rules.belongsToUser else { return problem = Notice("AI가 쓰는 탭에서는 켤 수 없습니다.") }
+        guard !tab.isBlank, tab.loadError == nil, !tab.page.isUnsafe, let url = tab.webView.url else { return problem = Notice("크게 볼 페이지가 없습니다.") }
         turn += 1
         let mine = turn
         opening[tab.id] = mine
@@ -57,10 +56,14 @@ final class Reader {
         // 여는 사이에 껐다. 다시 켰으면 그쪽이 맡는다.
         guard opening[tab.id] == mine else { return }
         opening[tab.id] = nil
-        guard isOpen else { return problem = .noArticle }
+        guard isOpen else { return problem = Notice("이 페이지에서 본문을 찾지 못했습니다. 대신 ⌘+로 확대해 보세요.") }
         // 만드는 사이에 다른 문서로 갔으면 덮은 것도 함께 사라졌다.
         guard tab.webView.url == url else { return close(tab) }
         tab.readerURL = url
+        ReaderScript.whenRemoved(from: tab.webView) { [weak self, weak tab] in
+            tab?.readerURL = nil
+            self?.problem = Notice("이 사이트가 화면을 거듭 다시 그려 크게 볼 수 없습니다. 대신 ⌘+로 확대해 보세요.")
+        }
     }
 
     func isOn(_ tab: Tab) -> Bool { tab.readerURL != nil || opening[tab.id] != nil }
