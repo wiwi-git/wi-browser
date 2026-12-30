@@ -141,7 +141,8 @@ extension BrowserTests {
         tab.webView.load(URLRequest(url: server.url("/a")))
         await eventually("페이지") { tab.title == "글" && !tab.isLoading }
         async let started: Void = reader.start(tab)
-        await Task.yield()
+        // 시작하기 전에 멈추면 멈출 것이 없다. 바쁠 때는 한 번 비켜 주는 것으로 모자란다.
+        while reader.state != .preparing { await Task.yield() }
         reader.stop(for: tab.webView)
         await started
         #expect(try await left() == "undefined")
