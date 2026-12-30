@@ -81,4 +81,16 @@ extension BrowserTests {
         press(at: mine.webView.convert(CGPoint(x: 20, y: 20), to: nil))
         #expect(store.selected === mine && store.beside === other)
     }
+
+    @Test func 나눈_채_창을_좁혀도_화면이_창_밖으로_나가지_않는다() async throws {
+        browser.window.orderFront(nil)
+        defer { browser.window.orderOut(nil) }
+        for width in [1280.0, 640] {
+            browser.window.setContentSize(NSSize(width: width, height: 560))
+            if store.beside == nil { browser.toggleSplit() }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        let area = store.container.convert(store.container.bounds, to: nil)
+        #expect(area.maxX <= 640 && area.width < 420, "\(area)")
+    }
 }

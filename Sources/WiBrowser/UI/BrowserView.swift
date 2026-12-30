@@ -95,4 +95,6 @@ struct WebArea: NSViewRepresentable {
     let view: NSView
     func makeNSView(context: Context) -> NSView { view }
     func updateNSView(_ view: NSView, context: Context) {}
+    /// 늘 주어진 만큼만 쓴다. 맡겨 두면 나눈 안쪽 화면의 너비에 맞추느라, 창을 좁혔을 때 화면이 창 밖으로 나간다.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions(by: .zero) }
 }
