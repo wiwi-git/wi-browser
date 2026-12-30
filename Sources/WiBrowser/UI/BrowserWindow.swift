@@ -82,7 +82,7 @@ final class BrowserWindow: NSObject {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
             defer: false)
         super.init()
-        window.title = "wi-browser"
+        window.title = "wi browser"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false

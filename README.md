@@ -1,4 +1,4 @@
-# wi-browser
+# wi browser
 
 AI와 사용자가 같은 화면을 보며 함께 쓰는 맥 네이티브 웹브라우저.
 
@@ -19,7 +19,7 @@ scripts/release.sh --install
 
 ## AI 앱 연결
 
-메뉴 막대의 **wi-browser → AI 앱 연결…**(⌘,)에서 Claude Desktop, Claude Code, Codex의 **연결**을 누른다. 앱을 옮겼으면 같은 창에서 **이 앱으로 바꾸기**를 누른다.
+메뉴 막대의 **wi browser → AI 앱 연결…**(⌘,)에서 Claude Desktop, Claude Code, Codex의 **연결**을 누른다. 앱을 옮겼으면 같은 창에서 **이 앱으로 바꾸기**를 누른다.
 
 다른 MCP 클라이언트에는 `/Applications/WiBrowser.app/Contents/MacOS/wi-mcp`를 stdio 서버로 등록한다. 브라우저가 켜져 있어야 한다.
 

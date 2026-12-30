@@ -88,7 +88,7 @@ final class SecurityUpdates {
             answer = "확인하지 못했습니다. \(problem)"
         } else if pending.isEmpty {
             let versions = installed()
-            answer = "밀린 것이 없습니다(" + Product.allCases.compactMap { product in versions[product].map { "\(product.rawValue) \($0)" } }.joined(separator: ", ") + "). wi-browser 앱의 새 버전은 확인하지 않습니다."
+            answer = "밀린 것이 없습니다(" + Product.allCases.compactMap { product in versions[product].map { "\(product.rawValue) \($0)" } }.joined(separator: ", ") + "). wi browser 앱의 새 버전은 확인하지 않습니다."
         }
     }
 

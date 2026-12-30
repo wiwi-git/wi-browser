@@ -9,7 +9,7 @@ public enum ControlSocket {
         let result = try withAddress(path) { Darwin.connect(fd, $0, $1) }
         guard result == 0 else {
             close(fd)
-            throw ToolError("app_not_running", "wi-browser 앱이 꺼져 있습니다. 사용자에게 실행을 요청하세요.")
+            throw ToolError("app_not_running", "wi browser 앱이 꺼져 있습니다. 사용자에게 실행을 요청하세요.")
         }
         return LineSocket(fd: fd)
     }
@@ -18,7 +18,7 @@ public enum ControlSocket {
     public static func listen() throws -> Int32 {
         if let existing = try? connect() {
             existing.shutdown()
-            throw ToolError("already_running", "wi-browser가 이미 실행 중입니다.")
+            throw ToolError("already_running", "wi browser가 이미 실행 중입니다.")
         }
         try AppPaths().prepare()
         unlink(path)

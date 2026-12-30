@@ -1,0 +1,3 @@
+/* Finder와 Dock에 보이는 이름. 앱 파일의 이름은 AI 앱의 설정에 적힌 위치라 바꾸지 않는다. */
+CFBundleDisplayName = "wi browser";
+CFBundleName = "wi browser";

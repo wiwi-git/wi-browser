@@ -81,7 +81,7 @@ private struct SecurityBar: View {
 
     private var detail: String {
         let lines = security.shown.map { "\($0.product.rawValue) \($0.installed) → \($0.latest): 보안 문제 \($0.fixes)건" + ($0.exploited.isEmpty ? "" : ", 실제 공격에 쓰인 것 \($0.exploited.count)건") }
-        return (lines + ["Apple의 업데이트이며 시스템 설정에서 설치합니다. wi-browser 앱의 업데이트가 아닙니다."]).joined(separator: "\n")
+        return (lines + ["Apple의 업데이트이며 시스템 설정에서 설치합니다. wi browser 앱의 업데이트가 아닙니다."]).joined(separator: "\n")
     }
 }
 

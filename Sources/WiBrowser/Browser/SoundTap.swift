@@ -73,7 +73,7 @@ actor SoundTap: SoundSource {
 
     private func open(_ process: AudioObjectID) throws {
         let description = CATapDescription(monoMixdownOfProcesses: [process])
-        description.name = "wi-browser 자막"
+        description.name = "wi browser 자막"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         try check(AudioHardwareCreateProcessTap(description, &tap))
@@ -88,7 +88,7 @@ actor SoundTap: SoundSource {
     /// `TapAutoStart`는 첫 소리가 날 때까지 시작을 붙잡으므로 쓰지 않는다.
     static func composition(_ tap: UUID) -> [String: Any] {
         [
-            kAudioAggregateDeviceNameKey: "wi-browser 자막", kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceNameKey: "wi browser 자막", kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceSubDeviceListKey: [String](),
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tap.uuidString, kAudioSubTapDriftCompensationKey: true] as [String: Any]],
         ]

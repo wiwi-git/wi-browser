@@ -16,13 +16,13 @@ enum MainMenu {
             Item(title: title, action: action, key: key, shift: shift, option: option, target: browser)
         }
         let menu = NSMenu()
-        add(menu, "wi-browser", [
+        add(menu, "wi browser", [
             own("AI 앱 연결…", #selector(BrowserWindow.openConnections), ","),
             own("확장 프로그램…", #selector(BrowserWindow.openExtensions)),
             own("기본 브라우저로 설정…", #selector(BrowserWindow.becomeDefault)),
             own("macOS·Safari 보안 업데이트 확인", #selector(BrowserWindow.checkSecurityUpdates)),
-            Item(title: "wi-browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
-            Item(title: "wi-browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
+            Item(title: "wi browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
+            Item(title: "wi browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
         ])
         add(menu, "파일", [
             own("새 탭", #selector(BrowserWindow.newTab), "t"),

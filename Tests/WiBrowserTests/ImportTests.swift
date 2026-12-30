@@ -136,6 +136,7 @@ extension BrowserTests {
         let release = try plist("Info.plist")
         #expect(release["CFBundleURLTypes"] != nil)
         release.removeObject(forKey: "CFBundleURLTypes")
+        #expect(release["CFBundleDisplayName"] as? String == "WiBrowser", "파일 이름과 같아야 ko.lproj의 이름이 보인다")
         #expect(try plist("Info-Debug.plist") == release)
     }
 }

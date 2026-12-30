@@ -9,8 +9,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "WiProtocol"),
-        // 아이콘은 scripts/bundle.sh가 넣는다.
-        .executableTarget(name: "WiBrowser", dependencies: ["WiProtocol"], exclude: ["AppIcon.icon"]),
+        // 아이콘과 보이는 이름은 scripts/bundle.sh가 넣는다.
+        .executableTarget(name: "WiBrowser", dependencies: ["WiProtocol"], exclude: ["AppIcon.icon", "ko.lproj"]),
         .executableTarget(
             name: "wi-mcp",
             dependencies: ["WiProtocol", .product(name: "MCP", package: "swift-sdk")]),

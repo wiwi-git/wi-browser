@@ -28,6 +28,8 @@ if grep -q '\$(' "$app/Contents/Info.plist"; then
   exit 1
 fi
 mkdir -p "$app/Contents/Resources"
+# Finder와 Dock은 파일 이름 대신 여기 적힌 이름을 보인다. Info.plist의 CFBundleDisplayName이 파일 이름과 같아야 한다.
+cp -R Sources/WiBrowser/ko.lproj "$app/Contents/Resources/"
 if ! message="$(xcrun actool Sources/WiBrowser/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon \
   --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist /dev/null 2>&1)" ||
   [ ! -f "$app/Contents/Resources/Assets.car" ]; then

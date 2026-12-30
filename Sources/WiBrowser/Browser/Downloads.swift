@@ -97,7 +97,7 @@ extension Downloads: WKDownloadDelegate {
         var file = item.file
         var values = URLResourceValues()
         values.quarantineProperties = [
-            kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload, kLSQuarantineAgentNameKey as String: "wi-browser",
+            kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload, kLSQuarantineAgentNameKey as String: "wi browser",
         ]
         try? file.setResourceValues(values)
         Self.composeName(of: item)

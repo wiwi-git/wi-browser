@@ -64,7 +64,7 @@ final class DefaultBrowser {
 struct DefaultBrowserHint: View {
     let browser: BrowserWindow
     private var state: DefaultBrowser { browser.defaultBrowser }
-    private var message: some View { Text("다른 앱의 링크를 위브라우저에서 열까요?").font(.callout) }
+    private var message: some View { Text("다른 앱의 링크를 wi browser에서 열까요?").font(.callout) }
     private var button: some View {
         Button("기본 브라우저로 설정") { browser.becomeDefault() }
             .controlSize(.small).buttonStyle(.borderedProminent).fixedSize().disabled(state.isAsking)
