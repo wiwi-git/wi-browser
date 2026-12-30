@@ -182,7 +182,7 @@ private struct SearchSettings: View {
         Form {
             Section("검색 엔진") {
                 Picker("찾을 곳", selection: preferences.binding(\.search)) { ForEach(SearchEngine.allCases) { Text($0.name).tag($0) } }
-                Note("주소창과 새 탭에 주소가 아닌 말을 쓰면 여기에서 찾습니다.")
+                Note("주소창과 새 탭에 주소가 아닌 말을 쓰면 여기에서 찾습니다. 북마크의 키워드나 이름과 똑같으면 그 북마크로 갑니다. 그래도 검색하려면 앞에 ?를 붙이세요.")
             }
             Section("주소창의 제안") {
                 Toggle("북마크", isOn: preferences.binding(\.suggestsBookmarks))

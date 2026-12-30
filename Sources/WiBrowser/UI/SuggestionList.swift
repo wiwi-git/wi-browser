@@ -9,8 +9,11 @@ final class AddressSuggestions {
     var choice: Suggestion? { chosen.flatMap { items.indices.contains($0) ? items[$0] : nil } }
 
     func show(_ found: [Suggestion]) {
+        let old = items.first { $0.isTarget }?.url
         items = found
         chosen = nil
+        // 검색이 아니라 북마크로 간다는 것을 누르기 전에 안다.
+        if let target = found.first(where: \.isTarget), target.url != old { Announcer.say("Enter를 누르면 북마크 \(target.title)(으)로 갑니다.") }
     }
     func hide() { show([]) }
     /// 화살표로 고르는 동안 커서는 입력칸에 있어 VoiceOver가 고른 것을 읽지 않는다.
@@ -62,6 +65,8 @@ private struct SuggestionRow: View {
                 Text(item.title.isEmpty ? item.url.host() ?? "" : item.title).lineLimit(1).layoutPriority(1)
                 Text(item.url.absoluteString).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                if let keyword = item.keyword { Text(keyword).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if item.isTarget { Text("Enter로 이동").font(.caption).foregroundStyle(.secondary).fixedSize() }
             }
             .padding(.horizontal, 10).frame(height: 30)
             .background(isChosen ? Color.accentColor.opacity(0.4) : .primary.opacity(hovering ? 0.08 : 0), in: .rect(cornerRadius: 6))

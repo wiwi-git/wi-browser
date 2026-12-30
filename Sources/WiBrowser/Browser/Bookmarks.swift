@@ -15,6 +15,8 @@ final class Bookmarks {
         /// 주소창에 치면 바로 가는 짧은 말. 소문자로 두며 하나의 북마크만 쓴다.
         var keyword: String?
         var id: URL { url }
+        /// 화면에 보일 이름.
+        var name: String { title.isEmpty ? url.host() ?? url.absoluteString : title }
     }
     /// 패널에 보이는 한 줄.
     enum Row: Identifiable {
@@ -34,6 +36,8 @@ final class Bookmarks {
         var filed = 0
         /// 전부터 있었는데 이번에 키워드를 찾아 준 수.
         var keyed = 0
+        /// 이미 쓰는 것이거나 쓸 수 없는 말이어서 가져오지 못한 키워드의 수.
+        var refused = 0
     }
 
     fileprivate struct Contents: Codable {
@@ -169,7 +173,9 @@ final class Bookmarks {
             // 아주 깊은 곳의 것은 그 위 폴더에, 앞 100자가 같은 이름은 한 폴더에 모인다.
             let folder = Array(item.folder.map(\.folderName).filter { !$0.isEmpty }.prefix(BookmarkImport.deepest))
             // 이미 정한 키워드는 바꾸지 않는다.
-            let keyword = item.keyword.flatMap(Self.keyword(from:)).flatMap { taken.contains($0) ? nil : $0 }
+            let wanted = item.keyword.map { Self.keyword(from: $0) ?? "" }
+            let keyword = wanted.flatMap { $0.isEmpty || taken.contains($0) ? nil : $0 }
+            if let wanted, keyword == nil, wanted.isEmpty || known[url].map({ new.items[$0].keyword }) != wanted { added.refused += 1 }
             if let index = known[url] {
                 if let keyword, new.items[index].keyword == nil {
                     new.items[index].keyword = keyword
@@ -187,7 +193,7 @@ final class Bookmarks {
                 added.new += 1
             }
         }
-        guard added != Added() else { return added }
+        guard added.new + added.filed + added.keyed > 0 else { return added }
         new.include(new.items.map(\.folder))
         guard file.write(new) else { return nil }
         contents = new

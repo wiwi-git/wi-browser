@@ -49,6 +49,9 @@ final class BrowserWindow: NSObject {
     @ObservationIgnored lazy var askName: (_ title: String, _ current: String) async -> String? = { [window] in
         await Dialogs.name($0, $1, button: "확인", in: window)
     }
+    @ObservationIgnored lazy var askKeyword: (_ title: String, _ current: String) async -> String? = { [window] in
+        await Dialogs.text($0, $1, button: "확인", in: window)
+    }
     @ObservationIgnored lazy var confirm: (_ title: String, _ info: String, _ button: String) async -> Bool = { [window] in
         await Dialogs.confirm($0, $1, button: $2, in: window)
     }

@@ -40,7 +40,7 @@ WiBrowser.app
 | 번역 | `Browser/Translator`(패널의 웹뷰와 주소), 고른 글은 `Page/UserMenuWebView`, 화면은 `UI/TranslatorPanel` |
 | 소리로 읽기 | `Browser/ReadAloud`(순서와 상태), `Browser/Speech`(목소리), `Page/ArticleScript`(본문 뽑기와 칠하기), 화면은 `UI/ReadAloudBar` |
 | 본문 크게 보기 | `Browser/Reader`(크기와 색), `Page/ReaderScript`(본문을 옮겨 페이지 위에 덮기), 화면은 `UI/ReaderBar`. 본문은 소리로 읽기와 같은 `ArticleScript.pickRoot`로 고른다. 링크를 뺀 긴 글이 모인 곳을 고르고, 같은 사이트의 프레임 안도 본다 |
-| 주소창 해석 | `UI/AddressInput`(주소, 북마크, 검색 순). 북마크의 키워드는 `Bookmarks.named(_:)`가 찾는다 |
+| 주소창 해석 | `Browser/AddressInput`(주소, 북마크, 검색 순). 북마크의 키워드는 `Bookmarks.named(_:)`가 찾는다 |
 | 사이트별 확대 | `Browser/SiteZoom` |
 | 설정 | 값은 `Browser/Preferences`(`preferences.json`), 창은 `UI/SettingsView`. 새 갈래는 `SettingsPage`에 더한다. 읽기, 자막, 본문 보기의 설정은 그 기능이 저장한다 |
 | 화면 설명 | `UI/ScreenDescriber`(허락, 물음, 상태), `Integrations/ClaudeCode`(실행과 답 읽기), `Page/Screenshot.forUser`(찍기), `Page/SecretScript`(가릴 곳), 화면은 `UI/DescriptionCard`. 다른 AI를 쓰려면 `PictureModel`을 하나 더 만든다 |

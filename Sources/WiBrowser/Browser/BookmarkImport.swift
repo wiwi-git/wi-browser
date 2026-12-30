@@ -7,7 +7,12 @@ enum BookmarkImport {
         var title: String
         var folder: [String]
         var keyword: String?
-        init(_ url: URL, _ title: String, _ folder: [String], keyword: String? = nil) { (self.url, self.title, self.folder, self.keyword) = (url, title, folder, keyword) }
+        init(_ url: URL, _ title: String, _ folder: [String], keyword: String? = nil) { 
+            (self.url, self.title, self.folder) = (url, title, folder)
+            // 검색어를 끼우는 주소(%s)는 그대로 열 수 없다. `URL`은 %를 %25로 바꾸기도 한다.
+            let address = url.absoluteString.lowercased()
+            self.keyword = address.contains("%s") || address.contains("%25s") ? nil : keyword
+        }
     }
     /// 이보다 깊은 폴더의 것은 그 위 폴더에 넣는다.
     static let deepest = 12
@@ -133,8 +138,8 @@ enum BookmarkImport {
             case "a":
                 let label = label(from: index)
                 if let match = whole.firstMatch(of: /(?i)\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/), let url = URL(string: unescape(String(match.1 ?? match.2 ?? ""))) {
-                    // 파이어폭스가 내보낸 키워드.
-                    let keyword = whole.firstMatch(of: /(?i)\sshortcuturl\s*=\s*"([^"]*)"/).map { unescape(String($0.1)) }
+                    // 파이어폭스가 내보낸 키워드. 글을 보내는 것은 주소만으로 열 수 없다.
+                    let keyword = whole.contains(/(?i)\spost_data\s*=/) ? nil : whole.firstMatch(of: /(?i)\sshortcuturl\s*=\s*"([^"]*)"/).map { unescape(String($0.1)) }
                     found.append(Item(url, label.text, folder, keyword: keyword))
                 }
                 index = label.stop
