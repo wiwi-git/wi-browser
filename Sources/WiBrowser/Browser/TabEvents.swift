@@ -45,7 +45,8 @@ extension TabEvents: WKNavigationDelegate {
             tab.rules.openExternally(url, clicked: clicked)
             return .cancel
         }
-        if tab.rules.opensLinksInNewTab, clicked, action.modifierFlags.contains(.command) || action.buttonNumber == 2 {
+        // WebKit은 휠 버튼을 4로 알린다. 왼쪽은 1, 오른쪽은 2다.
+        if tab.rules.opensLinksInNewTab, clicked, action.modifierFlags.contains(.command) || action.buttonNumber == 4 {
             store?.open(url, profile: tab.profile, select: action.modifierFlags.contains(.shift)).group = tab.group
             return .cancel
         }

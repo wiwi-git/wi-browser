@@ -45,6 +45,7 @@ final class BrowserWindow: NSObject {
     var activityShown: Bool { isWide && (fitsBoth || !translator.isShown) && (activityChoice ?? !agents.sessions.isEmpty) }
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
     var notice: Notice?
+    @ObservationIgnored let autoScroll = AutoScroll()
     var findText = ""
     var findMissed = false
     /// 값이 바뀌면 주소창(또는 찾기 칸)에 커서를 둔다.
@@ -325,12 +326,16 @@ final class BrowserWindow: NSObject {
 
     /// 사용자가 AI 탭을 누르거나 글을 치면 그 AI를 멈춘다. AI의 입력은 웹뷰로 바로 가므로 여기를 지나지 않는다.
     private func watchUserInput() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .keyDown, .keyUp]) {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [
+            .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .keyUp,
+        ]) {
             [weak self] event in
             MainActor.assumeIsolated {
                 // 페이지가 쓰지 않은 AI의 키를 WebKit이 돌려보낸 것. 주소창 등 다른 칸에 들어가지 않게 버린다.
                 if event.type == .keyDown || event.type == .keyUp, InputDriver.isOurs(event) { return true }
                 guard let self else { return false }
+                if self.scrollsByMouse(event) { return true }
+                guard ![.rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel].contains(event.type) else { return false }
                 if event.type != .keyUp { self.hints.hide() }
                 if self.isExtraClick(event) { return true }
                 if event.type == .keyDown { self.agents.userFocus.reclaim(in: self.window, unless: self.page) }
@@ -338,6 +343,17 @@ final class BrowserWindow: NSObject {
                 self.noticeUser(event)
                 return false
             } ? nil : event
+        }
+    }
+
+    private func scrollsByMouse(_ event: NSEvent) -> Bool {
+        guard event.window === window || autoScroll.isOn else { return false }
+        let hit = event.type == .otherMouseDown ? window.contentView?.superview?.hitTest(event.locationInWindow) : nil
+        let tab = hit.flatMap { hit in store.panes.first { hit.isDescendant(of: $0.webView) } }, count = store.tabs.count
+        return autoScroll.handle(event, over: tab?.webView) { [weak self] in
+            // 휠 버튼으로 링크를 열었거나 다른 탭으로 갔으면 움직이지 않는다.
+            guard let self, let tab else { return false }
+            return window.isVisible && window.attachedSheet == nil && store.tabs.count == count && store.panes.contains { $0 === tab }
         }
     }
 
