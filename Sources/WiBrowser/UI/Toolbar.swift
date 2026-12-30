@@ -64,6 +64,7 @@ struct Toolbar: View {
         .padding(.leading, browser.showsSidebar ? 12 : 84)
         .padding(.trailing, 12)
         .frame(height: 44)
+        .background { TitleArea() }
         .onChange(of: tab?.id, initial: true) { text = tab?.shownURL?.absoluteString ?? "" }
         .onChange(of: tab?.shownURL) { if !focused { text = tab?.shownURL?.absoluteString ?? "" } }
         .onChange(of: browser.addressFocus) { focused = true }

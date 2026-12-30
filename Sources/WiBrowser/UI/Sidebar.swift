@@ -32,6 +32,7 @@ struct Sidebar: View {
             if !store.downloads.items.isEmpty { DownloadList(downloads: store.downloads) }
         }
         .padding(.top, 36)
+        .overlay(alignment: .top) { TitleArea().frame(height: 36) }
         .background(.regularMaterial)
     }
 
