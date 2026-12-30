@@ -35,6 +35,8 @@ final class TabStore {
     let floatingVideo = FloatingVideo()
     @ObservationIgnored let siteZoom: SiteZoom
     let preferences: Preferences
+    /// 켤 때 보일 것이 없어 연 새 탭. 링크를 눌러 켰으면 여기에 연다.
+    @ObservationIgnored private(set) weak var firstBlank: Tab?
     let extensions: Extensions
     let paths: AppPaths
     @ObservationIgnored let certificates = CertificateExceptions()
@@ -130,6 +132,8 @@ final class TabStore {
         tab.isUnseen = tab !== selected
         justOpened = tab
     }
+    /// 방문 기록이 비어도 확대 기록과 닫은 탭은 있을 수 있다.
+    var hasTraces: Bool { !history.visits.isEmpty || !siteZoom.isEmpty || !closed.isEmpty }
     /// 방문 기록과, 간 곳이 드러나는 확대 기록을 함께 지운다.
     func clearHistory() {
         history.removeAll()
@@ -369,10 +373,12 @@ final class TabStore {
     /// 사용자의 탭이 새 주소를 다 열었으면 방문 기록에 남긴다. 문서를 새로 열지 않고 주소만 바꾸는 사이트도 남는다.
     private func recordVisit(_ webView: WKWebView?) {
         guard let webView, !webView.isLoading, let url = webView.url, let tab = tab(for: webView),
-            preferences.values.keepsHistory, tab.rules.belongsToUser, tab.loadError == nil
+            tab.rules.belongsToUser, tab.loadError == nil
         else { return }
         if tab.recordedURL == url { return history.retitle(url, webView.title ?? "") }
         tab.recordedURL = url
+        // 끈 동안 본 페이지가 다시 켠 뒤에 남지 않게, 지나간 것으로 적어 둔다.
+        guard preferences.values.keepsHistory else { return }
         history.record(url, title: webView.title ?? "")
     }
 
@@ -407,7 +413,7 @@ final class TabStore {
             let startsFresh = preferences.values.startsFresh
             let left = saved.tabs.enumerated().filter { startsFresh && $0.element.isPinned != true }
             for (index, tab) in left.filter({ $0.offset != saved.selected }) + left.filter({ $0.offset == saved.selected }) where tab.url != nil {
-                closed.add(.init(tab: tab, group: saved.groups?.first { $0.id == tab.group }, index: index))
+                closed.keep(.init(tab: tab, group: saved.groups?.first { $0.id == tab.group }, index: index))
             }
             for item in saved.tabs where !startsFresh || item.isPinned == true {
                 let tab = attach(configurations[item.profile]!, item.profile, userRules)
@@ -417,7 +423,7 @@ final class TabStore {
             dropEmptyGroups()
             if isFirst, !tabs.isEmpty, !startsFresh { select(tabs[min(max(saved.selected, 0), tabs.count - 1)]) }
         }
-        if selected == nil { open(nil, select: true) }
+        if selected == nil { firstBlank = open(nil, select: true) }
         // 앱을 켤 때 생긴 탭은 알리지 않는다.
         justOpened = nil
     }

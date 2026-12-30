@@ -30,6 +30,8 @@ final class Translator: NSObject {
     @ObservationIgnored private let store: WKWebsiteDataStore
 
     /// 비우지 않는다. 비우면 구글의 안내 창이 앱을 켤 때마다 다시 뜬다.
+    func clearSites() async { await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) }
+
     init(paths: AppPaths) {
         store = paths.isTest ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: UUID(uuidString: "3C9A7F12-5D84-4B6E-A1F0-92E4D7B8C653")!)
     }

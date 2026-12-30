@@ -17,7 +17,7 @@ struct HistoryView: View {
             }
             list
             HStack {
-                Button("기록 모두 지우기…", role: .destructive) { confirmsClear = true }.disabled(store.history.visits.isEmpty)
+                Button("기록 모두 지우기…", role: .destructive) { confirmsClear = true }.disabled(!store.hasTraces)
                 Spacer()
                 Button("닫기") { browser.showsHistory = false }.keyboardShortcut(.cancelAction)
             }

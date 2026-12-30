@@ -118,6 +118,8 @@ private struct PermissionList: View {
 struct PermissionRows: View {
     let permissions: SitePermissions
     let agents: Agents
+    /// 창 위의 힌트는 시트에 가려진다.
+    var isInSheet = false
     @State private var host = ""
 
     var body: some View {
@@ -129,7 +131,7 @@ struct PermissionRows: View {
                     ForEach(SitePermissions.Level.allCases, id: \.self) { Text($0.label).tag($0) }
                 }.labelsHidden().fixedSize()
                 Button("지우기", systemImage: "xmark") { agents.setPermission(site.host, nil) }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("이 사이트의 권한 지우기")
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).modifier(Tip(text: "이 사이트의 권한 지우기", isInSheet: isInSheet))
             }
         }
         HStack {
@@ -141,7 +143,7 @@ struct PermissionRows: View {
                 Text("연결 허용: \(name)").lineLimit(1)
                 Spacer()
                 Button("지우기", systemImage: "xmark") { permissions.setClient(name, allowed: false) }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("연결 허용 지우기")
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).modifier(Tip(text: "연결 허용 지우기", isInSheet: isInSheet))
             }
         }
         Text("정하지 않은 사이트는 읽기만 합니다.").foregroundStyle(.secondary)
@@ -158,6 +160,12 @@ struct PermissionRows: View {
         agents.setPermission(typed, .block)
         host = ""
     }
+}
+
+private struct Tip: ViewModifier {
+    let text: String
+    let isInSheet: Bool
+    func body(content: Content) -> some View { if isInSheet { content.help(text) } else { content.hint(text) } }
 }
 
 extension Session {

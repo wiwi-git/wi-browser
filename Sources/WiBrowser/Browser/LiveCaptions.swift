@@ -30,6 +30,7 @@ final class LiveCaptions {
     static let sizes = [18.0, 24, 32, 42, 56]
     private(set) var state = State.off
     private(set) var settings: Settings
+    private(set) var isUnsaved = false
     /// 말이 끝난 자막과 아직 바뀔 수 있는 자막.
     private(set) var spoken = ""
     private(set) var draft = ""
@@ -103,7 +104,7 @@ final class LiveCaptions {
     private var sizeIndex: Int { Self.sizes.lastIndex { $0 <= settings.size } ?? 0 }
     private func save(_ new: Settings) {
         settings = new
-        file.write(new)
+        isUnsaved = !file.write(new)
     }
 
     private func listen(_ language: String) async {

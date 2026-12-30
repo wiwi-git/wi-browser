@@ -106,12 +106,12 @@ extension BrowserTests {
 
     @Test func 다른_앱의_링크는_새_탭에_열고_웹_주소만_받는다() async throws {
         let server = try await TestServer(["/": (html, "<title>링크</title>")])
-        let mine = store.selected!
+        let mine = store.open(nil, select: true)
         browser.openFromOtherApp([URL(string: "file:///etc/hosts")!, URL(string: "javascript:alert(1)")!])
-        #expect(store.tabs.count == 1 && store.selected === mine)
+        #expect(store.tabs.count == 2 && store.selected === mine)
         browser.openFromOtherApp([server.url("/")])
         defer { browser.window.orderOut(nil) }
-        #expect(store.tabs.count == 2 && store.selected !== mine && store.selected?.rules.belongsToUser == true)
+        #expect(store.tabs.count == 3 && store.selected !== mine && store.selected?.rules.belongsToUser == true)
         await eventually("열림") { store.selected?.title == "링크" }
     }
 

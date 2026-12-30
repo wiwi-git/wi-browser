@@ -42,6 +42,8 @@ final class SecurityUpdates {
     private(set) var answer: String?
     /// 알릴 것. "나중에"를 누른 동안에는 비어 있다.
     private(set) var shown: [Pending] = []
+    /// 마지막으로 받아 온 때. 한 번도 받지 못했으면 nil.
+    var lastChecked: Date? { saved?.checked }
     var isExploited: Bool { shown.contains { !$0.exploited.isEmpty } }
 
     @ObservationIgnored var download: @Sendable (URL) async throws -> Data = PlainDownload.fetch
@@ -78,7 +80,7 @@ final class SecurityUpdates {
         if saved.map({ now().timeIntervalSince($0.checked) > 24 * 3600 || $0.system != system }) ?? true { _ = await fetch() }
     }
 
-    /// 사용자가 메뉴에서 확인한다. 미뤄 둔 것도 다시 보여준다.
+    /// 사용자가 설정에서 확인한다. 미뤄 둔 것도 다시 보여준다.
     func checkNow() async {
         answer = nil
         saved?.hidden = nil

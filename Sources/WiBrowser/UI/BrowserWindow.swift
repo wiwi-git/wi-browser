@@ -12,6 +12,8 @@ final class BrowserWindow: NSObject {
     var showsSidebar = true
     var showsFind = false
     var showsSettings = false
+    /// 창의 알림은 설정에 가려지므로 설정에도 보인다.
+    private(set) var defaultAnswer: Notice?
     /// 다시 열면 보던 곳이 나온다.
     var settingsPage = SettingsPage.general
     @ObservationIgnored private var afterSettings: (() -> Void)?
@@ -137,7 +139,9 @@ final class BrowserWindow: NSObject {
     func openFromOtherApp(_ urls: [URL]) {
         let pages = urls.filter { ["http", "https"].contains($0.scheme?.lowercased()) }
         guard !pages.isEmpty else { return }
-        for url in pages { store.open(url, select: true) }
+        var rest = pages[...]
+        if let blank = store.firstBlank, blank === store.selected, blank.isBlank, let first = rest.popFirst() { go(first.absoluteString) }
+        for url in rest { store.open(url, select: true) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
     }
@@ -149,11 +153,12 @@ final class BrowserWindow: NSObject {
         guard defaultBrowser.isSupported else { return notice = Notice("개발용 앱은 기본 브라우저로 쓸 수 없습니다. 설치한 앱에서 바꿔 주세요.") }
         guard !defaultBrowser.isAsking else { return }
         Task {
-            notice = switch await defaultBrowser.become() {
+            defaultAnswer = switch await defaultBrowser.become() {
             case .done: Notice("기본 브라우저로 정했습니다.")
             case .refused: Notice("기본 브라우저를 바꾸지 않았습니다.")
             case .partly: Notice("일부 주소는 아직 다른 앱이 엽니다. 다시 한번 눌러 주세요.")
             }
+            notice = defaultAnswer
         }
     }
 

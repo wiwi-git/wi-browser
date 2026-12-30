@@ -32,6 +32,7 @@ final class Reader {
 
     static let sizes = [20.0, 24, 28, 34, 40, 48, 58, 70]
     private(set) var style: Style
+    private(set) var isUnsaved = false
     /// 열지 못한 이유.
     private(set) var problem: Notice?
     /// 여는 중인 탭과 그 차례.
@@ -92,7 +93,7 @@ final class Reader {
     }
     func change(_ new: Style, in tabs: [Tab]) {
         style = new
-        file.write(new)
+        isUnsaved = !file.write(new)
         refresh(tabs)
     }
     /// 글자 크기는 페이지의 배율을 빼고 정하므로 배율이 바뀌면 다시 맞춘다.

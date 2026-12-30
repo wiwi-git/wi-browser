@@ -10,7 +10,7 @@ final class DefaultBrowser {
     private(set) var isAsking = false
     /// 개발용 앱은 링크를 받는다고 적어 두지 않아 바꿀 수 없다.
     let isSupported: Bool
-    /// 안내를 닫으면 다시 보이지 않는다. 메뉴에서는 언제든 바꿀 수 있다.
+    /// 안내를 닫으면 다시 보이지 않는다. 설정에서는 언제든 바꿀 수 있다.
     private(set) var isHintHidden: Bool
     @ObservationIgnored private let opens: (String) -> Bool
     @ObservationIgnored private let change: (String) async throws -> Void

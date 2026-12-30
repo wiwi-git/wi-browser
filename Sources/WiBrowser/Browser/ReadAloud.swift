@@ -27,6 +27,7 @@ final class ReadAloud {
     /// 읽지 못한 이유.
     private(set) var problem: Notice?
     private(set) var speed: SpeechSpeed
+    private(set) var isUnsaved = false
 
     @ObservationIgnored var speech: any Speech = SystemSpeech()
     @ObservationIgnored private weak var webView: WKWebView?
@@ -90,7 +91,7 @@ final class ReadAloud {
 
     func setSpeed(_ new: SpeechSpeed) {
         speed = new
-        file.write(Settings(speed: new))
+        isUnsaved = !file.write(Settings(speed: new))
         // 읽던 문장부터 새 빠르기로 읽는다.
         if state == .reading { read(index) } else { isSpeaking = false }
     }

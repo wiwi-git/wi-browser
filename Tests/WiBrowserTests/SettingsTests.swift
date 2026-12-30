@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 import WebKit
+import WiProtocol
 
 @testable import WiBrowser
 
@@ -46,6 +47,14 @@ extension BrowserTests {
         #expect(next.selected?.title == "나" && next.selected?.group?.name == "일", "보던 탭이 먼저, 묶음째로 돌아온다")
         next.reopenClosed()
         #expect(next.selected?.title == "다")
+        next.save()
+        #expect(TabArchiveProbe.titles(paths).sorted() == ["가", "나", "다"], "되살린 탭까지 다시 저장한다")
+
+        store.save()
+        let early = TabStore(paths: paths)
+        let opened = early.open(server.url("/a"), select: true)
+        early.restore()
+        #expect(early.selected === opened && early.tabs.count == 2, "먼저 연 탭은 그대로 두고 고정한 탭만 더한다")
         store.preferences.set(\.startsFresh, false)
         let usual = TabStore(paths: paths)
         usual.restore()
@@ -68,12 +77,15 @@ extension BrowserTests {
         #expect(tab.webView.pageZoom == 2)
     }
 
-    @Test func 다운로드_폴더를_바꾸고_없어지면_원래_폴더를_쓴다() throws {
+    @Test func 다운로드_폴더를_바꾸고_없어지면_원래_폴더를_쓴다() async throws {
         let folder = paths.support + "/받은 것"
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let standard = store.downloads.folder
         store.preferences.set(\.downloadFolder, folder)
-        #expect(store.downloads.folder.path(percentEncoded: false).precomposedStringWithCanonicalMapping.contains("받은 것"))
+        let server = try await TestServer(["/f": ("Content-Type: text/plain\r\nContent-Disposition: attachment; filename=\"a.txt\"", "내용")])
+        store.selected!.webView.load(URLRequest(url: server.url("/f")))
+        await eventually("받음") { store.downloads.items.first?.state == .done }
+        #expect(try String(contentsOfFile: folder + "/a.txt", encoding: .utf8) == "내용")
         try FileManager.default.removeItem(atPath: folder)
         #expect(store.downloads.folder == standard)
     }
@@ -82,12 +94,27 @@ extension BrowserTests {
         let server = try await TestServer(["/a": (html, "<title>하나</title>"), "/b": (html, "<title>둘</title>")])
         let tab = store.selected!
         tab.webView.load(URLRequest(url: server.url("/a")))
-        await eventually("기록됨") { store.history.visits.count == 1 }
+        // 주소가 먼저, 제목이 나중에 기록된다.
+        await eventually("기록됨") { store.history.visits.map(\.title) == ["하나"] }
         store.preferences.set(\.keepsHistory, false)
         tab.webView.load(URLRequest(url: server.url("/b")))
         await eventually("둘") { tab.title == "둘" && !tab.isLoading }
         try await Task.sleep(for: .milliseconds(200))
         #expect(store.history.visits.map(\.title) == ["하나"])
+        browser.zoomIn()
+        let zooms = try String(contentsOfFile: paths.siteZoom, encoding: .utf8)
+        #expect(tab.webView.pageZoom == 1.1 && zooms == "{}", "처음 정한 사이트는 파일에 남기지 않는다")
+        // 다시 켜도 끈 동안 본 페이지는 들어가지 않는다.
+        store.preferences.set(\.keepsHistory, true)
+        _ = try await tab.webView.evaluateJavaScript("document.title = '바뀜'; 1")
+        await eventually("바뀜") { tab.title == "바뀜" }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(store.history.visits.map(\.title) == ["하나"])
+        store.history.removeAll()
+        #expect(store.hasTraces, "확대 기록만 있어도 지울 수 있다")
+        store.clearHistory()
+        #expect(!store.hasTraces)
+        store.history.record(server.url("/a"), title: "하나")
 
         store.bookmarks.toggle(URL(string: "https://one.example/")!, title: "하나 북마크")
         func found() -> [String] { Suggestion.find("하나", history: store.history, bookmarks: store.bookmarks, uses: store.preferences.values).map(\.title) }
@@ -112,6 +139,32 @@ extension BrowserTests {
         #expect(await cookies(ai) == 1)
     }
 
+    @Test func 링크를_눌러_켜면_처음_연_빈_탭에_연다() async throws {
+        let server = try await TestServer(["/": (html, "<title>링크</title>")])
+        let first = TabStore(paths: paths)
+        first.restore()
+        let window = BrowserWindow(agents: Agents(store: first))
+        defer { window.window.orderOut(nil) }
+        window.openFromOtherApp([server.url("/")])
+        #expect(first.tabs.count == 1)
+        await eventually("열림") { first.selected?.title == "링크" }
+        window.openFromOtherApp([server.url("/")])
+        #expect(first.tabs.count == 2, "그다음부터는 새 탭이다")
+    }
+
+    @Test func 설정에서_기록을_열면_설정이_닫힌_뒤에_뜬다() async throws {
+        browser.window.orderFront(nil)
+        defer { browser.window.orderOut(nil) }
+        browser.showSettings(.privacy)
+        await eventually("설정") { browser.window.attachedSheet != nil }
+        let settings = browser.window.attachedSheet
+        browser.leaveSettings { browser.openHistory() }
+        await eventually("기록") { browser.window.attachedSheet != nil && browser.window.attachedSheet !== settings }
+        #expect(browser.showsHistory && !browser.showsSettings)
+        browser.showsHistory = false
+        await eventually("닫힘") { browser.window.attachedSheet == nil }
+    }
+
     @Test func 설정_창은_모든_갈래를_담고_밝기를_바로_바꾼다() {
         #expect(SettingsPage.groups.flatMap(\.pages) == SettingsPage.allCases)
         browser.openConnections()
@@ -132,5 +185,13 @@ extension BrowserTests {
         let groups = MainMenu.shortcuts(in: MainMenu.make(browser))
         #expect(groups.first?.menu == "wi browser" && groups.first?.items.first.map { $0.title + $0.keys } == "설정…⌘,")
         #expect(groups.flatMap(\.items).contains { $0.keys == "⇧⌘T" })
+    }
+}
+
+/// 저장된 탭의 제목.
+private enum TabArchiveProbe {
+    static func titles(_ paths: AppPaths) -> [String] {
+        guard let data = FileManager.default.contents(atPath: paths.tabs), let saved = try? JSONDecoder().decode(SavedTabs.self, from: data) else { return [] }
+        return saved.tabs.filter { $0.url != nil }.map(\.title)
     }
 }

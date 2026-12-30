@@ -53,6 +53,11 @@ struct SettingsView: View {
     /// 확장을 더하거나 지우는 동안에는 다른 곳으로 가지 않는다.
     @State private var isBusy = false
     private var page: SettingsPage { browser.settingsPage }
+    private static let unsaved = "설정을 저장하지 못했습니다. 디스크의 남은 공간을 확인하세요."
+    private var isUnsaved: Bool {
+        let store = browser.store
+        return store.preferences.isUnsaved || store.readAloud.isUnsaved || store.reader.isUnsaved || store.captions.isUnsaved
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -71,8 +76,8 @@ struct SettingsView: View {
                 }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 6)
                 content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 HStack {
-                    if browser.store.preferences.isUnsaved {
-                        Text("설정을 저장하지 못했습니다. 디스크의 남은 공간을 확인하세요.").font(.callout).foregroundStyle(.red)
+                    if isUnsaved {
+                        Text(Self.unsaved).font(.callout).foregroundStyle(.red)
                     }
                     Spacer()
                     Button("닫기") { browser.showsSettings = false }.keyboardShortcut(.cancelAction).disabled(isBusy)
@@ -81,6 +86,7 @@ struct SettingsView: View {
         }
         .frame(width: 760, height: 600)
         .toggleStyle(.switch)
+        .onChange(of: isUnsaved) { if isUnsaved { Announcer.say(Self.unsaved) } }
     }
 
     @ViewBuilder private var content: some View {
@@ -124,8 +130,7 @@ private struct GeneralSettings: View {
                 } label: {
                     Label(isDefault ? "다른 앱의 링크를 wi browser가 엽니다" : "다른 앱의 링크를 다른 브라우저가 엽니다", systemImage: isDefault ? "checkmark.circle.fill" : "circle")
                 }
-                // 창에 뜨는 알림은 설정에 가려진다.
-                if let notice = browser.notice { Note(notice.text) }
+                if let notice = browser.defaultAnswer, notice == browser.notice { Note(notice.text) }
                 if !browser.defaultBrowser.isSupported { Note("개발용 앱은 기본 브라우저로 쓸 수 없습니다. 설치한 앱에서 바꿔 주세요.") }
             }
             Section("켤 때") {
@@ -218,7 +223,10 @@ private struct DownloadSettings: View {
         .fileImporter(isPresented: $picks, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             let path = url.path(percentEncoded: false)
-            guard FileManager.default.isWritableFile(atPath: path) else { return problem = "이 폴더에는 저장할 수 없습니다. 다른 폴더를 골라 주세요." }
+            guard FileManager.default.isWritableFile(atPath: path) else {
+                problem = "이 폴더에는 저장할 수 없습니다. 다른 폴더를 골라 주세요."
+                return Announcer.say(problem!)
+            }
             problem = nil
             store.preferences.set(\.downloadFolder, path)
         }
@@ -259,7 +267,7 @@ private struct PermissionSettings: View {
 
     var body: some View {
         Form {
-            Section("사이트와 앱") { PermissionRows(permissions: browser.agents.gate.permissions, agents: browser.agents) }
+            Section("사이트와 앱") { PermissionRows(permissions: browser.agents.gate.permissions, agents: browser.agents, isInSheet: true) }
             Section("지난 작업") {
                 LabeledContent("AI가 한 일을 30일 동안 이 맥에 보관합니다.") {
                     Button("작업 기록 보기…") { browser.leaveSettings { browser.openActivityHistory() } }
@@ -276,11 +284,12 @@ private struct PrivacySettings: View {
     private var store: TabStore { browser.store }
 
     private enum Clearing: Identifiable {
-        case history, sites(Profile)
+        case history, sites(Profile), translator
         var id: String {
             switch self {
             case .history: "history"
             case .sites(let profile): profile.rawValue
+            case .translator: "translator"
             }
         }
         var title: String {
@@ -288,12 +297,15 @@ private struct PrivacySettings: View {
             case .history: "방문 기록을 모두 지울까요?"
             case .sites(.personal): "내 탭의 쿠키와 로그인을 모두 지울까요?"
             case .sites(.ai): "AI 탭의 쿠키와 로그인을 모두 지울까요?"
+            case .translator: "번역 패널의 쿠키를 모두 지울까요?"
             }
         }
         var message: String {
             switch self {
             case .history: "되돌릴 수 없습니다. 사이트마다 기억한 확대 배율과 닫은 탭 목록도 지웁니다. 북마크와 로그인 상태는 그대로 둡니다."
-            case .sites: "되돌릴 수 없습니다. 모든 사이트에서 로그아웃되고, 사이트가 이 맥에 저장한 것도 사라집니다. 방문 기록과 북마크는 그대로 둡니다."
+            case .sites(.personal): "되돌릴 수 없습니다. 모든 사이트에서 로그아웃되고, 사이트가 이 맥에 저장한 것도 사라집니다. AI에게 넘긴 탭도 로그아웃되고, 확장 프로그램이 저장한 것도 지워질 수 있습니다. 방문 기록과 북마크는 그대로 둡니다."
+            case .sites(.ai): "되돌릴 수 없습니다. AI 탭이 모든 사이트에서 로그아웃됩니다. 지금 작업 중인 AI가 있으면 그 작업이 멈출 수 있습니다."
+            case .translator: "되돌릴 수 없습니다. 구글의 쿠키 동의와 안내를 다시 볼 수 있습니다."
             }
         }
     }
@@ -302,16 +314,17 @@ private struct PrivacySettings: View {
         Form {
             Section("방문 기록") {
                 Toggle("방문 기록 남기기", isOn: store.preferences.binding(\.keepsHistory))
-                Note("끄면 앞으로 보는 페이지를 남기지 않습니다. 이미 남은 기록은 그대로 있습니다. AI가 연 탭은 원래 남기지 않습니다.")
+                Note("끄면 앞으로 보는 페이지를 기록에 넣지 않습니다. 이미 남은 기록은 그대로 있고, 열어 둔 탭은 다시 켤 때 되살리려고 저장합니다. AI가 연 탭은 원래 기록하지 않습니다.")
                 HStack {
                     Button("기록 보기…") { browser.leaveSettings { browser.openHistory() } }
-                    Button("기록 모두 지우기…", role: .destructive) { clears = .history }.disabled(store.history.visits.isEmpty)
+                    Button("기록 모두 지우기…", role: .destructive) { clears = .history }.disabled(!store.hasTraces)
                 }
             }
             Section("쿠키와 로그인") {
                 LabeledContent("내 탭") { Button("모두 지우기…", role: .destructive) { clears = .sites(.personal) } }
                 LabeledContent("AI 탭") { Button("모두 지우기…", role: .destructive) { clears = .sites(.ai) } }
-                Note("내 탭과 AI 탭의 로그인은 서로 섞이지 않습니다.")
+                LabeledContent("번역 패널") { Button("모두 지우기…", role: .destructive) { clears = .translator } }
+                Note("셋은 서로 섞이지 않습니다.")
             }
             if let result { Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.secondary) }
         }
@@ -327,10 +340,11 @@ private struct PrivacySettings: View {
             switch what {
             case .history: store.clearHistory()
             case .sites(let profile): await store.clearSites(profile)
+            case .translator: await browser.translator.clearSites()
             }
             let done = switch what {
             case .history: "방문 기록을 지웠습니다."
-            case .sites: "쿠키와 로그인을 지웠습니다. 열려 있는 페이지는 새로고침하세요."
+            case .sites, .translator: "쿠키와 로그인을 지웠습니다. 열려 있는 페이지는 새로고침하세요."
             }
             result = done
             Announcer.say(done)
@@ -344,7 +358,9 @@ private struct SecuritySettings: View {
     var body: some View {
         Form {
             Section("macOS와 Safari") {
-                if security.pending.isEmpty {
+                if security.lastChecked == nil {
+                    Label("아직 확인하지 못했습니다", systemImage: "questionmark.circle")
+                } else if security.pending.isEmpty {
                     Label("밀린 보안 업데이트를 찾지 못했습니다", systemImage: "checkmark.shield")
                 } else {
                     ForEach(security.pending) { item in
@@ -356,6 +372,7 @@ private struct SecuritySettings: View {
                     Button("지금 확인") { Task { await security.checkNow() } }.disabled(security.isChecking)
                     if security.isChecking { ProgressView().controlSize(.small) }
                 }
+                if let date = security.lastChecked { LabeledContent("마지막 확인") { Text(date, format: .dateTime.month().day().hour().minute()) } }
                 if let answer = security.answer { Note(answer) }
                 Note("이 브라우저는 맥에 든 WebKit으로 웹페이지를 엽니다. 그래서 웹의 취약점은 macOS와 Safari를 업데이트해야 고쳐집니다. 이 앱의 새 버전을 알리는 것이 아닙니다.")
             }
