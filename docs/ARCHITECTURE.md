@@ -12,7 +12,7 @@ WiBrowser.app
    │   └ Tools      도구 하나 = 파일 하나
    ├ Browser        탭, 저장, 다운로드, 인증서, 확장
    ├ Page           페이지 읽기, 네이티브 입력, 스크린샷
-   └ Integrations   Claude, Codex의 연결 설정
+   └ Integrations   Claude, Codex의 연결 설정, Claude Code 실행
 ```
 
 의존은 위에서 아래로만 흐른다. `Page`는 탭을, `Browser`는 AI를 모른다. 이유와 규칙은 [ADR 0004](adr/0004-layers-and-tools.md)에 있고 `ArchitectureTests`가 확인한다.
@@ -34,6 +34,7 @@ WiBrowser.app
 | 소리로 읽기 | `Browser/ReadAloud`(순서와 상태), `Browser/Speech`(목소리), `Page/ArticleScript`(본문 뽑기와 칠하기), 화면은 `UI/ReadAloudBar` |
 | 본문 크게 보기 | `Browser/Reader`(크기와 색), `Page/ReaderScript`(본문을 옮겨 페이지 위에 덮기), 화면은 `UI/ReaderBar`. 본문은 소리로 읽기와 같은 `ArticleScript.pickRoot`로 고른다. 링크를 뺀 긴 글이 모인 곳을 고르고, 같은 사이트의 프레임 안도 본다 |
 | 사이트별 확대 | `Browser/SiteZoom` |
+| 화면 설명 | `UI/ScreenDescriber`(허락, 물음, 상태), `Integrations/ClaudeCode`(실행과 답 읽기), `Page/Screenshot.forUser`(찍기), `Page/SecretScript`(가릴 곳), 화면은 `UI/DescriptionCard`. 다른 AI를 쓰려면 `PictureModel`을 하나 더 만든다 |
 | VoiceOver | 저절로 나타나는 것은 `UI/Announcer`로 알린다. 그림뿐인 버튼에는 `accessibilityLabel`을 단다. 여러 뷰를 하나로 묶으면 `accessibilityAction`은 묶은 뒤에 단다 |
 | 보안 업데이트 알림 | `Browser/SecurityUpdates`(피드 받기와 버전 견주기), 화면은 `UI/RequestBars`의 `SecurityBar` |
 | 다른 AI 앱 연결 | `Integrations` |
@@ -90,7 +91,7 @@ closed shadow DOM은 월드 설정으로 읽는다([ADR 0003](adr/0003-closed-sh
 
 AI가 로그인된 사이트를 쓰게 하려면 사용자가 ⇧⌘T로 연 탭에서 직접 로그인한다. 쿠키는 공유되지만 그 탭 자체는 AI에게 보이지 않는다.
 
-사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐과 확인받은 권한은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에, 끈 목록은 `extensions-lists-off.json`에 둔다. 보안 업데이트를 마지막으로 확인한 결과는 `security-updates.json`에, 소리로 읽는 빠르기는 `read-aloud.json`에, 크게 보기의 크기와 색은 `reader.json`에, 사이트별 확대는 `site-zoom.json`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
+사용자의 탭만 `tabs.json`에 저장하고 재실행 때 복원한다. 복원한 탭은 고를 때 불러온다. 방문 기록(`history.json`)과 북마크(`bookmarks.json`)도 사용자의 탭만 다룬다. 이 파일들과 `permissions.json`은 `PrivateFile`로 읽고 쓴다. 확장은 `extensions/`에 하나씩 복사해 두고 켜짐과 확인받은 권한은 `extensions.json`에, 받은 광고 목록은 `extensions-*.txt`에, 끈 목록은 `extensions-lists-off.json`에 둔다. 보안 업데이트를 마지막으로 확인한 결과는 `security-updates.json`에, 소리로 읽는 빠르기는 `read-aloud.json`에, 크게 보기의 크기와 색은 `reader.json`에, 화면 설명을 허락했는지는 `screen-describer.json`에, 사이트별 확대는 `site-zoom.json`에 둔다. AI 작업 기록은 `activity/`에 하루 한 파일씩 덧붙인다.
 
 ## 테스트용 실행
 `WI_BROWSER_TEST_DIR`을 주면 소켓, 탭, 권한, 방문 기록, 북마크, AI 작업 기록, 다운로드, 확장을 그 폴더에 두고 쿠키는 메모리에만 둔다. 광고 목록은 자동으로 받지 않는다(Xcode에서 실행할 때도 그렇다). 재실행을 시험할 때만 `WI_BROWSER_TEST_STORE`에 UUID를 줘 별도 저장소를 쓴다.

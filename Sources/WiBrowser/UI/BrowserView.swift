@@ -27,6 +27,7 @@ struct BrowserView: View {
                         VStack(spacing: 0) {
                             NewTabNotice(store: browser.store)
                             ReaderBar(browser: browser)
+                            DescriptionCard(browser: browser)
                             ReadAloudBar(readAloud: browser.store.readAloud)
                         }
                     }

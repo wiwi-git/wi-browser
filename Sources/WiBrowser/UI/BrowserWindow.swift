@@ -21,6 +21,7 @@ final class BrowserWindow: NSObject {
     @ObservationIgnored let connections: Connections
     let security: SecurityUpdates
     let translator: Translator
+    let describer: ScreenDescriber
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
     private var isWide = true
@@ -40,6 +41,7 @@ final class BrowserWindow: NSObject {
         connections = Connections(paths: agents.store.paths)
         security = SecurityUpdates(paths: agents.store.paths)
         translator = Translator(paths: agents.store.paths)
+        describer = ScreenDescriber(paths: agents.store.paths)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
@@ -115,9 +117,20 @@ final class BrowserWindow: NSObject {
     @objc func readAloud() {
         let readAloud = store.readAloud
         if readAloud.state != .idle { return readAloud.toggle() }
+        describer.stopSpeaking()
         if let tab = store.selected { Task { await readAloud.start(tab) } }
     }
     @objc func stopReading() { store.readAloud.stop() }
+
+    @objc func describeScreen() {
+        if describer.state != .hidden { return describer.close() }
+        if let tab = store.selected { describer.describe(tab) }
+    }
+    func speakDescription() {
+        // 두 목소리가 겹치지 않게 한다.
+        store.readAloud.stop()
+        describer.speak()
+    }
 
     @objc func toggleReader() {
         guard let tab = store.selected else { return }
