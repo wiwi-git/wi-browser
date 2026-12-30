@@ -11,9 +11,11 @@ final class BrowserWindow: NSObject {
     @ObservationIgnored let window: NSWindow
     var showsSidebar = true
     var showsFind = false
-    var showsConnections = false
+    var showsSettings = false
+    /// 다시 열면 보던 곳이 나온다.
+    var settingsPage = SettingsPage.general
+    @ObservationIgnored private var afterSettings: (() -> Void)?
     var showsActivityHistory = false
-    var showsExtensions = false
     var showsTabFinder = false
     var showsHistory = false
     var showsBookmarks = false {
@@ -82,6 +84,7 @@ final class BrowserWindow: NSObject {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
             defer: false)
         super.init()
+        applyAppearance()
         window.title = "wi browser"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -231,14 +234,39 @@ final class BrowserWindow: NSObject {
         showsSidebar = !sidebarShown
         if showsSidebar, !sidebarShown { showsBookmarks = false }
     }
-    @objc func openConnections() { showsConnections = true }
-    @objc func checkSecurityUpdates() { Task { await security.checkNow() } }
-    @objc func openExtensions() { showsExtensions = true }
+    @objc func openSettings() { showsSettings = true }
+    func showSettings(_ page: SettingsPage) {
+        settingsPage = page
+        showsSettings = true
+    }
+    /// 시트 두 개가 함께 뜰 수 없어, 설정이 닫힌 뒤에 `next`를 한다.
+    func leaveSettings(then next: @escaping () -> Void) {
+        afterSettings = next
+        showsSettings = false
+    }
+    func didLeaveSettings() {
+        afterSettings?()
+        afterSettings = nil
+    }
+    /// 창뿐 아니라 메뉴와 떠 있는 창까지 함께 바뀌게 앱에 정한다.
+    func setAppearance(_ appearance: Preferences.Appearance) {
+        store.preferences.set(\.appearance, appearance)
+        applyAppearance()
+    }
+    private func applyAppearance() {
+        NSApplication.shared.appearance = switch store.preferences.values.appearance {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+    @objc func openConnections() { showSettings(.connections) }
+    @objc func openExtensions() { showSettings(.extensions) }
     func runExtension(_ id: String) {
         if let tab = store.selected { store.extensions.run(id, in: tab) }
     }
     func openExtensionOptions(_ id: String) {
-        showsExtensions = false
+        showsSettings = false
         store.extensions.openOptions(id)
     }
     @objc func openActivityHistory() { showsActivityHistory = true }

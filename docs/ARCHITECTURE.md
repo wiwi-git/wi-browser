@@ -41,6 +41,7 @@ WiBrowser.app
 | 소리로 읽기 | `Browser/ReadAloud`(순서와 상태), `Browser/Speech`(목소리), `Page/ArticleScript`(본문 뽑기와 칠하기), 화면은 `UI/ReadAloudBar` |
 | 본문 크게 보기 | `Browser/Reader`(크기와 색), `Page/ReaderScript`(본문을 옮겨 페이지 위에 덮기), 화면은 `UI/ReaderBar`. 본문은 소리로 읽기와 같은 `ArticleScript.pickRoot`로 고른다. 링크를 뺀 긴 글이 모인 곳을 고르고, 같은 사이트의 프레임 안도 본다 |
 | 사이트별 확대 | `Browser/SiteZoom` |
+| 설정 | 값은 `Browser/Preferences`(`preferences.json`), 창은 `UI/SettingsView`. 새 갈래는 `SettingsPage`에 더한다. 읽기, 자막, 본문 보기의 설정은 그 기능이 저장한다 |
 | 화면 설명 | `UI/ScreenDescriber`(허락, 물음, 상태), `Integrations/ClaudeCode`(실행과 답 읽기), `Page/Screenshot.forUser`(찍기), `Page/SecretScript`(가릴 곳), 화면은 `UI/DescriptionCard`. 다른 AI를 쓰려면 `PictureModel`을 하나 더 만든다 |
 | 실시간 자막 | `Browser/LiveCaptions`(상태), `Browser/SoundTap`(브라우저의 소리 받기), `Browser/Captioner`(말과 소리를 글로), 화면은 `UI/CaptionBar`, 전체 화면 영상 위에서는 `UI/CaptionPanel`. [ADR 0006](adr/0006-live-captions.md) |
 | 소리 나는 탭 표시 | `Page/PageSound`가 지켜보고 `Tab.isPlayingSound`에 담아 사이드바에 보인다 |

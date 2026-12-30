@@ -45,13 +45,10 @@ struct BrowserView: View {
         .environment(browser.hints)
         .onChange(of: browser.captionedFullscreen?.id) { browser.placeCaptions() }
         .ignoresSafeArea()
-        .sheet(isPresented: $browser.showsConnections) {
-            ConnectionsView(connections: browser.connections) { browser.showsConnections = false }
-        }
+        .sheet(isPresented: $browser.showsSettings, onDismiss: browser.didLeaveSettings) { SettingsView(browser: browser) }
         .sheet(isPresented: $browser.showsActivityHistory) {
             ActivityHistoryView(log: browser.agents.log) { browser.showsActivityHistory = false }
         }
-        .sheet(isPresented: $browser.showsExtensions) { ExtensionsView(browser: browser) }
         .sheet(isPresented: $browser.showsTabFinder) { TabFinder(browser: browser) }
         .sheet(isPresented: $browser.showsHistory) { HistoryView(browser: browser) }
     }

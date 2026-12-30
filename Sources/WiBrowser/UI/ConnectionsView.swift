@@ -2,20 +2,13 @@ import SwiftUI
 
 struct ConnectionsView: View {
     let connections: Connections
-    let close: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("AI 앱 연결").font(.title2.bold())
             Text("버튼을 누르면 그 앱의 설정에 이 브라우저를 등록합니다. 바꾸기 전에 설정 파일을 같은 폴더에 백업하고, 다른 설정은 건드리지 않습니다.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(Connections.Client.allCases) { row($0) }
-            HStack {
-                Spacer()
-                Button("닫기", action: close).keyboardShortcut(.cancelAction)
-            }
         }
-        .padding(24).frame(width: 520)
         .onAppear { connections.refresh() }
         // 다른 앱을 다녀오는 동안 설정이 바뀌었을 수 있다.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in connections.refresh() }

@@ -34,7 +34,7 @@ struct ExtensionPopupAnchor: NSViewRepresentable {
 struct ExtensionsView: View {
     let browser: BrowserWindow
     @State private var picks = false
-    @State private var isBusy = false
+    @Binding var isBusy: Bool
     @State private var candidate: Extensions.Candidate?
     @State private var removing: Extensions.Item?
     @State private var problem: String?
@@ -42,18 +42,14 @@ struct ExtensionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("확장 프로그램").font(.title2.bold())
             Text("추가한 확장은 내 탭에서만 돌고 AI 탭에는 들어가지 않습니다. 켜거나 끈 뒤에는 열린 페이지를 새로고침하세요. 광고 차단은 적용되기까지 몇 초 걸립니다.").foregroundStyle(.secondary)
             ScrollView { VStack(spacing: 0) { ForEach(extensions.items) { row($0) } } }
             if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Button("확장 추가…") { picks = true }.disabled(isBusy)
                 if isBusy { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("닫기") { browser.showsExtensions = false }.keyboardShortcut(.cancelAction).disabled(isBusy)
             }
         }
-        .padding(20).frame(width: 560, height: 440)
         .fileImporter(isPresented: $picks, allowedContentTypes: [.folder, .zip]) { result in
             switch result {
             case .success(let url): prepare(url)
@@ -127,7 +123,7 @@ struct ExtensionsView: View {
         }
         .font(.caption).foregroundStyle(.secondary)
         .environment(\.openURL, OpenURLAction { url in
-            browser.showsExtensions = false
+            browser.showsSettings = false
             browser.store.open(url, select: true)
             return .handled
         })

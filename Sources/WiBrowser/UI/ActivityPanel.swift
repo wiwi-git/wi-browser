@@ -104,41 +104,47 @@ private struct EntryRow: View {
 private struct PermissionList: View {
     let permissions: SitePermissions
     let agents: Agents
-    @State private var host = ""
     @State private var open = false
 
     var body: some View {
         DisclosureGroup("사이트 권한", isExpanded: $open) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(permissions.sites, id: \.host) { site in
-                        HStack {
-                            Text(site.host).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Picker(site.host, selection: Binding(get: { site.level }, set: { agents.setPermission(site.host, $0) })) {
-                                ForEach(SitePermissions.Level.allCases, id: \.self) { Text($0.label).tag($0) }
-                            }.labelsHidden().fixedSize()
-                            Button("지우기", systemImage: "xmark") { agents.setPermission(site.host, nil) }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless).hint("이 사이트의 권한 지우기")
-                        }
-                    }
-                    HStack {
-                        TextField("차단할 도메인", text: $host).textFieldStyle(.roundedBorder).onSubmit(block)
-                        Button("차단", action: block).disabled(typed == nil)
-                    }
-                    ForEach(permissions.clients, id: \.self) { name in
-                        HStack {
-                            Text("연결 허용: \(name)").lineLimit(1)
-                            Spacer()
-                            Button("지우기", systemImage: "xmark") { permissions.setClient(name, allowed: false) }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless).hint("연결 허용 지우기")
-                        }
-                    }
-                    Text("정하지 않은 사이트는 읽기만 합니다.").foregroundStyle(.secondary)
-                }.padding(.top, 6)
-            }.frame(maxHeight: 220)
+            ScrollView { VStack(alignment: .leading, spacing: 6) { PermissionRows(permissions: permissions, agents: agents) }.padding(.top, 6) }.frame(maxHeight: 220)
         }
         .font(.caption).controlSize(.small).padding(14)
+    }
+}
+
+/// 사이트마다 AI가 할 수 있는 일과, 연결을 허락한 앱. AI 활동 패널과 설정이 함께 쓴다.
+struct PermissionRows: View {
+    let permissions: SitePermissions
+    let agents: Agents
+    @State private var host = ""
+
+    var body: some View {
+        ForEach(permissions.sites, id: \.host) { site in
+            HStack {
+                Text(site.host).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Picker(site.host, selection: Binding(get: { site.level }, set: { agents.setPermission(site.host, $0) })) {
+                    ForEach(SitePermissions.Level.allCases, id: \.self) { Text($0.label).tag($0) }
+                }.labelsHidden().fixedSize()
+                Button("지우기", systemImage: "xmark") { agents.setPermission(site.host, nil) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("이 사이트의 권한 지우기")
+            }
+        }
+        HStack {
+            TextField("차단할 도메인", text: $host, prompt: Text("차단할 도메인")).labelsHidden().textFieldStyle(.roundedBorder).onSubmit(block)
+            Button("차단", action: block).disabled(typed == nil)
+        }
+        ForEach(permissions.clients, id: \.self) { name in
+            HStack {
+                Text("연결 허용: \(name)").lineLimit(1)
+                Spacer()
+                Button("지우기", systemImage: "xmark") { permissions.setClient(name, allowed: false) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("연결 허용 지우기")
+            }
+        }
+        Text("정하지 않은 사이트는 읽기만 합니다.").foregroundStyle(.secondary)
     }
 
     /// 주소를 통째로 붙여 넣어도 도메인만 쓴다.

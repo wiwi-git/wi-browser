@@ -11,16 +11,26 @@ enum MainMenu {
         var target: AnyObject?
     }
 
+    /// 메뉴마다 단축키가 있는 항목.
+    static func shortcuts(in menu: NSMenu?) -> [(menu: String, items: [(title: String, keys: String)])] {
+        (menu?.items ?? []).compactMap { top in
+            let items = (top.submenu?.items ?? []).filter { !$0.keyEquivalent.isEmpty }.map { item in
+                let flags = item.keyEquivalentModifierMask, marks: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+                return (item.title, marks.filter { flags.contains($0.0) }.map(\.1).joined() + item.keyEquivalent.uppercased())
+            }
+            return items.isEmpty ? nil : (top.submenu?.title ?? top.title, items)
+        }
+    }
+
     static func make(_ browser: BrowserWindow) -> NSMenu {
         func own(_ title: String, _ action: Selector, _ key: String = "", shift: Bool = false, option: Bool = false) -> Item {
             Item(title: title, action: action, key: key, shift: shift, option: option, target: browser)
         }
         let menu = NSMenu()
         add(menu, "wi browser", [
-            own("AI 앱 연결…", #selector(BrowserWindow.openConnections), ","),
+            own("설정…", #selector(BrowserWindow.openSettings), ","),
+            own("AI 앱 연결…", #selector(BrowserWindow.openConnections)),
             own("확장 프로그램…", #selector(BrowserWindow.openExtensions)),
-            own("기본 브라우저로 설정…", #selector(BrowserWindow.becomeDefault)),
-            own("macOS·Safari 보안 업데이트 확인", #selector(BrowserWindow.checkSecurityUpdates)),
             Item(title: "wi browser 가리기", action: #selector(NSApplication.hide(_:)), key: "h"),
             Item(title: "wi browser 종료", action: #selector(NSApplication.terminate(_:)), key: "q"),
         ])
@@ -49,7 +59,7 @@ enum MainMenu {
             own("새로고침", #selector(BrowserWindow.reload), "r"),
             own("확대", #selector(BrowserWindow.zoomIn), "="),
             own("축소", #selector(BrowserWindow.zoomOut), "-"),
-            own("실제 크기", #selector(BrowserWindow.zoomReset), "0"),
+            own("기본 크기", #selector(BrowserWindow.zoomReset), "0"),
             own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
             own("화면 나누기/끝내기", #selector(BrowserWindow.toggleSplit), "\\"),
             own("나눈 화면의 다른 쪽으로", #selector(BrowserWindow.switchSide), "\\", shift: true),
