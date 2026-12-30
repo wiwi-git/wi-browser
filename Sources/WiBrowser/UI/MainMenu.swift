@@ -7,12 +7,13 @@ enum MainMenu {
         var action: Selector
         var key = ""
         var shift = false
+        var option = false
         var target: AnyObject?
     }
 
     static func make(_ browser: BrowserWindow) -> NSMenu {
-        func own(_ title: String, _ action: Selector, _ key: String = "", shift: Bool = false) -> Item {
-            Item(title: title, action: action, key: key, shift: shift, target: browser)
+        func own(_ title: String, _ action: Selector, _ key: String = "", shift: Bool = false, option: Bool = false) -> Item {
+            Item(title: title, action: action, key: key, shift: shift, option: option, target: browser)
         }
         let menu = NSMenu()
         add(menu, "wi-browser", [
@@ -65,7 +66,9 @@ enum MainMenu {
         ])
         add(menu, "방문 기록", [
             own("방문 기록 보기", #selector(BrowserWindow.openHistory), "y"),
-            own("북마크 보기와 가져오기", #selector(BrowserWindow.openBookmarks)),
+        ])
+        add(menu, "북마크", [
+            own("북마크 보기", #selector(BrowserWindow.openBookmarks), "b", option: true),
             own("북마크 넣기/빼기", #selector(BrowserWindow.toggleBookmark), "d"),
         ])
         add(menu, "윈도우", [
@@ -85,7 +88,9 @@ enum MainMenu {
         for item in items {
             let entry = menu.addItem(withTitle: item.title, action: item.action, keyEquivalent: item.key)
             entry.target = item.target
-            entry.keyEquivalentModifierMask = item.shift ? [.command, .shift] : .command
+            entry.keyEquivalentModifierMask = [.command]
+            if item.shift { entry.keyEquivalentModifierMask.insert(.shift) }
+            if item.option { entry.keyEquivalentModifierMask.insert(.option) }
         }
         main.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
     }

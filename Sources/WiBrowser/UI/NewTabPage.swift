@@ -73,7 +73,7 @@ struct NewTabPage: View {
                 if !store.bookmarks.items.isEmpty { Button("모두 보기") { browser.openBookmarks() }.buttonStyle(.link) }
             }
             if store.bookmarks.items.isEmpty {
-                Text("페이지에서 주소창 옆의 별을 누르면(⌘D) 여기에 나옵니다.").foregroundStyle(.secondary)
+                Text("페이지에서 주소창의 별을 누르면(⌘D) 여기에 나옵니다.").foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
                     ForEach(store.bookmarks.items.prefix(12)) { item in

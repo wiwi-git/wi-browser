@@ -1,30 +1,23 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 툴바의 확장 버튼. 누르면 켜진 확장이 나온다.
-struct ExtensionsMenu: View {
+/// 켜진 확장을 실행하고 관리 창을 연다. "더 보기" 메뉴 안에 놓인다.
+struct ExtensionButtons: View {
     let browser: BrowserWindow
     private var extensions: Extensions { browser.store.extensions }
 
     var body: some View {
-        Menu {
-            ForEach(extensions.items.filter(\.isEnabled)) { item in
-                let canRun = extensions.canRun(item.id, in: browser.store.selected)
-                Button(canRun ? item.name : "\(item.name) (\(item.loadError == nil ? "이 탭에서는 쓸 수 없음" : "켜지 못함"))") { browser.runExtension(item.id) }.disabled(!canRun)
-            }
-            Divider()
-            Button("확장 프로그램 관리…") { browser.openExtensions() }
-        } label: {
-            Image(systemName: "puzzlepiece.extension").frame(width: 20, height: 20)
+        ForEach(extensions.items.filter(\.isEnabled)) { item in
+            let canRun = extensions.canRun(item.id, in: browser.store.selected)
+            Button(canRun ? item.name : "\(item.name) (\(item.loadError == nil ? "이 탭에서는 쓸 수 없음" : "켜지 못함"))") { browser.runExtension(item.id) }.disabled(!canRun)
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .hint("확장 프로그램").accessibilityLabel("확장 프로그램")
-        .background(PopupAnchor(browser: browser))
+        Divider()
+        Button("확장 프로그램 관리…") { browser.openExtensions() }
     }
 }
 
 /// 확장의 창을 붙일 자리.
-private struct PopupAnchor: NSViewRepresentable {
+struct ExtensionPopupAnchor: NSViewRepresentable {
     let browser: BrowserWindow
     func makeNSView(context: Context) -> NSView {
         let view = NSView()

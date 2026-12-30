@@ -40,8 +40,11 @@ struct Toolbar: View {
                         text = tab?.shownURL?.absoluteString ?? ""
                         focused = false
                     }
+                if tab?.url?.recordable != nil {
+                    IconButton(isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)") { browser.toggleBookmark() }
+                }
             }
-            .padding(.horizontal, 10)
+            .padding(.leading, 10).padding(.trailing, 6)
             .frame(height: 28)
             .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
             .overlay(alignment: .bottomLeading) {
@@ -52,33 +55,17 @@ struct Toolbar: View {
                     }.padding(.horizontal, 6).allowsHitTesting(false)
                 }
             }
-            if !isTight {
-                bookmark
-                ExtensionsMenu(browser: browser)
-            }
-            if let tab, browser.agents.canGive(tab), !browser.receivers.isEmpty {
-                Menu { GiveButtons(browser: browser, tab: tab) } label: {
-                    Image(systemName: "arrowshape.turn.up.right").frame(width: 20, height: 20)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .hint("이 탭을 AI에게 넘기기").accessibilityLabel("이 탭을 AI에게 넘기기")
-            }
             if browser.agents.sessions.contains(where: { $0.connected && !$0.isPaused }) {
                 IconButton("pause.circle", "AI 모두 멈춤 (⌘.)") { browser.pauseAll() }
             }
-            if isNarrow {
-                Menu {
-                    if isTight { bookmark }
-                    tools
-                    if isTight { Button("확장 프로그램…") { browser.openExtensions() } }
-                } label: {
-                    Image(systemName: "ellipsis.circle").frame(width: 20, height: 20)
-                }
+            // 소리가 나는 탭이나 작은 창이 떠 있을 때만 보인다.
+            if tab?.isPlayingSound == true && tab?.rules.belongsToUser == true || browser.store.floatingVideo.tab != nil {
+                IconButton("pip.enter", browser.store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)") { browser.toggleFloatingVideo() }
+            }
+            Menu { tools } label: { Image(systemName: "ellipsis.circle").frame(width: 20, height: 20) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .hint("더 보기").accessibilityLabel("더 보기")
-            } else {
-                tools
-            }
+                .background(ExtensionPopupAnchor(browser: browser))
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
         // 사이드바를 접으면 창 버튼 자리를 비운다.
@@ -96,28 +83,33 @@ struct Toolbar: View {
         .onChange(of: focused) { suggest() }
     }
 
-    /// 좁으면 주소창이 사라지지 않게 덜 쓰는 버튼을 메뉴로 옮긴다.
+    /// 좁으면 주소가 보이도록 표시를 그림으로 줄인다.
     private var isNarrow: Bool { width < 760 }
     private var isTight: Bool { width < 520 }
 
-    private var bookmark: some View {
-        ToolButton(
-            isBookmarked ? "star.fill" : "star", isBookmarked ? "북마크 빼기 (⌘D)" : "북마크 넣기 (⌘D)", inMenu: isTight, isEnabled: tab?.url?.recordable != nil
-        ) { browser.toggleBookmark() }
-    }
-
+    /// 늘 쓰지는 않는 기능. 막대에는 버튼을 더하지 않고 여기에 넣는다. 켠 동안에는 각 기능의 막대가 따로 보인다.
     @ViewBuilder private var tools: some View {
         let store = browser.store, hasPage = tab?.isBlank == false
-        ToolButton("rectangle.split.2x1", store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)", inMenu: isNarrow) { browser.toggleSplit() }
-        ToolButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", inMenu: isNarrow, isEnabled: hasPage) { browser.toggleReader() }
-        ToolButton("speaker.wave.2", readingLabel, inMenu: isNarrow, isEnabled: hasPage) { browser.readAloud() }
-        ToolButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", inMenu: isNarrow, isEnabled: hasPage) { browser.describeScreen() }
-        ToolButton("captions.bubble", store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)", inMenu: isNarrow) { browser.toggleCaptions() }
-        // 늘 두면 버튼이 너무 많다. 소리가 나는 탭이나 작은 창이 떠 있을 때만 보인다.
-        if tab?.isPlayingSound == true && tab?.rules.belongsToUser == true || store.floatingVideo.tab != nil {
-            ToolButton("pip.enter", store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)", inMenu: isNarrow) { browser.toggleFloatingVideo() }
+        if let tab, browser.agents.canGive(tab), !browser.receivers.isEmpty {
+            Menu("이 탭을 AI에게 넘기기", systemImage: "arrowshape.turn.up.right") { GiveButtons(browser: browser, tab: tab) }
         }
-        ToolButton("translate", "구글 번역 (⇧⌘L)", inMenu: isNarrow) { browser.toggleTranslator() }
+        // 글자 그대로 보인다. 그냥 쓰면 역슬래시를 꾸밈 기호로 읽어 지운다.
+        let split: String = store.beside == nil ? "화면 나누기 (⌘\\)" : "화면 나누기 끝내기 (⌘\\)"
+        Button(split, systemImage: "rectangle.split.2x1") { browser.toggleSplit() }
+        Button("구글 번역 (⇧⌘L)", systemImage: "translate") { browser.toggleTranslator() }
+        Divider()
+        Menu("보기와 듣기 도움", systemImage: "accessibility") {
+            Group {
+                Button(tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", systemImage: "textformat.size") { browser.toggleReader() }
+                Button(readingLabel, systemImage: "speaker.wave.2") { browser.readAloud() }
+                Button("AI가 화면 설명 (⇧⌘D)", systemImage: "text.below.photo") { browser.describeScreen() }
+            }.disabled(!hasPage)
+            Button(store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)", systemImage: "captions.bubble") { browser.toggleCaptions() }
+        }
+        Menu("확장 프로그램", systemImage: "puzzlepiece.extension") { ExtensionButtons(browser: browser) }
+        Divider()
+        Button("북마크 (⌥⌘B)", systemImage: "book") { browser.openBookmarks() }
+        Button("방문 기록 (⌘Y)", systemImage: "clock") { browser.openHistory() }
     }
 
     private static let unencrypted = "주고받는 내용을 중간에서 엿보거나 바꿀 수 있습니다. 비밀번호나 카드 정보를 입력하지 마세요."
@@ -132,27 +124,6 @@ struct Toolbar: View {
     private func suggest() {
         guard focused, text != tab?.shownURL?.absoluteString else { return browser.suggestions.hide() }
         browser.suggestions.show(Suggestion.find(text, history: browser.store.history, bookmarks: browser.store.bookmarks))
-    }
-}
-
-/// 도구 막대에서는 그림만, 메뉴 안에서는 이름까지 보인다.
-private struct ToolButton: View {
-    let icon: String
-    let label: String
-    let inMenu: Bool
-    let isEnabled: Bool
-    let action: () -> Void
-
-    init(_ icon: String, _ label: String, inMenu: Bool, isEnabled: Bool = true, _ action: @escaping () -> Void) {
-        (self.icon, self.label, self.inMenu, self.isEnabled, self.action) = (icon, label, inMenu, isEnabled, action)
-    }
-
-    var body: some View {
-        if inMenu {
-            Button(label, systemImage: icon, action: action).disabled(!isEnabled)
-        } else {
-            IconButton(icon, label, isEnabled: isEnabled, action)
-        }
     }
 }
 

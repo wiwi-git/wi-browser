@@ -96,7 +96,7 @@ struct LibraryView: View {
     @ViewBuilder private var list: some View {
         let rows = rows
         if rows.isEmpty {
-            Text(!query.isEmpty ? "찾는 페이지가 없습니다." : section == .history ? "방문 기록이 없습니다." : "북마크가 없습니다. 주소창 옆의 별을 누르거나, 아래에서 다른 브라우저의 것을 가져오세요.")
+            Text(!query.isEmpty ? "찾는 페이지가 없습니다." : section == .history ? "방문 기록이 없습니다." : "북마크가 없습니다. 주소창의 별을 누르거나, 아래에서 다른 브라우저의 것을 가져오세요.")
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView { LazyVStack(spacing: 0) { ForEach(rows) { row($0) } } }
