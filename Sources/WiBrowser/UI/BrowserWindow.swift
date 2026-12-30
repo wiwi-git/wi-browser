@@ -28,6 +28,9 @@ final class BrowserWindow: NSObject {
     /// 번역과 AI 활동을 함께 놓아도 페이지가 보이는 너비.
     private var fitsBoth = true
     @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private(set) lazy var captionPanel = CaptionPanel(captions: store.captions, hints: hints)
+    /// 전체 화면으로 보면서 자막을 켰으면 그 탭.
+    var captionedFullscreen: Tab? { store.captions.state == .off ? nil : store.tabs.first(where: \.isFullscreen) }
     var translatorShown: Bool { isWide && translator.isShown }
     var activityShown: Bool { isWide && (fitsBoth || !translator.isShown) && (activityChoice ?? !agents.sessions.isEmpty) }
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
@@ -130,6 +133,12 @@ final class BrowserWindow: NSObject {
     }
     @objc func stopReading() { store.readAloud.stop() }
 
+    @objc func toggleCaptions() {
+        if store.captions.state == .off { store.captions.start() } else { store.captions.stop() }
+    }
+    func placeCaptions() {
+        if let tab = captionedFullscreen { captionPanel.show(on: tab.webView.window?.screen) } else { captionPanel.hide() }
+    }
     @objc func describeScreen() {
         if describer.state != .hidden { return describer.close() }
         if let tab = store.selected { describer.describe(tab) }

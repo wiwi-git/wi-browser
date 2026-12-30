@@ -15,6 +15,7 @@ final class TabStore {
     let bookmarks: Bookmarks
     let readAloud: ReadAloud
     let reader: Reader
+    let captions: LiveCaptions
     @ObservationIgnored let siteZoom: SiteZoom
     let extensions: Extensions
     let paths: AppPaths
@@ -38,6 +39,7 @@ final class TabStore {
         bookmarks = Bookmarks(paths: paths)
         readAloud = ReadAloud(paths: paths)
         reader = Reader(paths: paths)
+        captions = LiveCaptions(paths: paths)
         siteZoom = SiteZoom(paths: paths)
         archive = PrivateFile(path: paths.tabs, paths: paths)
         extensions = Extensions(paths: paths)
@@ -45,6 +47,10 @@ final class TabStore {
         configurations = [.personal: personal, .ai: ai]
         extensions.install(in: personal, .personal)
         extensions.install(in: ai, .ai)
+        captions.player = { [weak self] in
+            let tabs = self?.tabs ?? []
+            return (tabs.lazy.compactMap(\.webView.soundProcess).first, tabs.contains(where: \.isPlayingSound))
+        }
         // 읽기 스크립트는 AI 프로필에만 넣는다. 개인 탭에는 넣지 않는다.
         PageBridge { [weak self] in self?.tab(for: $0)?.page }.install(in: ai)
         extensions.store = self

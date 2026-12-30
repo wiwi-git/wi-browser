@@ -56,6 +56,7 @@ struct Toolbar: View {
             IconButton("textformat.size", tab?.readerURL == nil ? "본문 크게 보기 (⇧⌘B)" : "원래 페이지로 (⇧⌘B)", isEnabled: tab?.isBlank == false) { browser.toggleReader() }
             IconButton("speaker.wave.2", readingLabel, isEnabled: tab?.isBlank == false) { browser.readAloud() }
             IconButton("text.below.photo", "AI가 화면 설명 (⇧⌘D)", isEnabled: tab?.isBlank == false) { browser.describeScreen() }
+            IconButton("captions.bubble", browser.store.captions.state == .off ? "실시간 자막 (⇧⌘K)" : "실시간 자막 끄기 (⇧⌘K)") { browser.toggleCaptions() }
             IconButton("translate", "구글 번역 (⇧⌘L)") { browser.toggleTranslator() }
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }

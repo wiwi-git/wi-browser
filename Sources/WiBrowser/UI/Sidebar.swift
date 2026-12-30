@@ -55,6 +55,7 @@ private struct TabRow: View {
         [
             tab.owner.map { "\($0.label)의 탭" } ?? (tab.profile == .ai ? "AI 프로필" : nil), tab.isLoading ? "불러오는 중" : nil,
             tab.loadError != nil ? "열지 못함" : nil, tab.isUnseen ? "아직 보지 않음" : nil,
+            tab.isPlayingSound ? "소리 나는 중" : nil,
         ].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -70,6 +71,8 @@ private struct TabRow: View {
             }.frame(width: 16)
             Text(tab.label).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
+            // 소리를 듣지 못하면 어느 탭에서 소리가 나는지 알 수 없다.
+            if tab.isPlayingSound { Image(systemName: "speaker.wave.2.fill").font(.caption).foregroundStyle(.tint) }
             if hovering {
                 Button("탭 닫기", systemImage: "xmark") { store.close(tab) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).hint("탭 닫기")

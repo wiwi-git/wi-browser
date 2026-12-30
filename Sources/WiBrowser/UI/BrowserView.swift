@@ -26,6 +26,7 @@ struct BrowserView: View {
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 0) {
                             NewTabNotice(store: browser.store)
+                            CaptionBar(captions: browser.store.captions)
                             ReaderBar(browser: browser)
                             DescriptionCard(browser: browser)
                             ReadAloudBar(browser: browser)
@@ -46,6 +47,7 @@ struct BrowserView: View {
         }
         .overlay { HintLayer(hints: browser.hints) }
         .environment(browser.hints)
+        .onChange(of: browser.captionedFullscreen?.id) { browser.placeCaptions() }
         .ignoresSafeArea()
         .sheet(isPresented: $browser.showsConnections) {
             ConnectionsView(connections: browser.connections) { browser.showsConnections = false }

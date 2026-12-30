@@ -30,6 +30,7 @@ public struct AppPaths: Sendable {
     public var securityUpdates: String { support + "/security-updates.json" }
     public var readAloud: String { support + "/read-aloud.json" }
     public var screenDescriber: String { support + "/screen-describer.json" }
+    public var captions: String { support + "/captions.json" }
     public var reader: String { support + "/reader.json" }
     public var siteZoom: String { support + "/site-zoom.json" }
     public var history: String { support + "/history.json" }

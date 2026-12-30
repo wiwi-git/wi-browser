@@ -25,6 +25,9 @@ final class Tab: Identifiable {
     var isBlank = false
     /// 뒤에서 열려 사용자가 아직 보지 않은 탭.
     var isUnseen = false
+    private(set) var isPlayingSound = false
+    /// 페이지의 영상이 화면을 다 채웠다.
+    private(set) var isFullscreen = false
     /// 본문을 크게 보고 있으면 그 글의 주소.
     var readerURL: URL?
     /// 오류 화면이 덮고 있으면 크게 보는 화면은 보이지 않는다.
@@ -46,6 +49,7 @@ final class Tab: Identifiable {
     @ObservationIgnored var recordedURL: URL?
     /// 복원했지만 아직 열지 않은 상태. 탭을 선택할 때 불러온다.
     @ObservationIgnored private(set) var pending: SavedTab?
+    @ObservationIgnored private var soundWatch: AnyObject?
     @ObservationIgnored private var watchers: Set<AnyCancellable> = []
 
     init(id: Int, webView: WKWebView, profile: Profile, rules: any TabRules, onChange: @escaping () -> Void) {
@@ -68,6 +72,8 @@ final class Tab: Identifiable {
         follow(\.estimatedProgress) { $0.progress = $1 }
         follow(\.canGoBack) { $0.canGoBack = $1 }
         follow(\.canGoForward) { $0.canGoForward = $1 }
+        follow(\.fullscreenState) { $0.isFullscreen = $1 == .inFullscreen }
+        soundWatch = webView.watchSound { [weak self] in self?.isPlayingSound = $0 }
     }
 
     var label: String { title.isEmpty ? url?.host() ?? "새 탭" : title }
