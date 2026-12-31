@@ -91,6 +91,6 @@ extension BrowserTests {
             try await Task.sleep(for: .milliseconds(500))
         }
         let area = store.container.convert(store.container.bounds, to: nil)
-        #expect(area.maxX <= 640 && area.width < 420, "\(area)")
+        #expect(area.minX >= 0 && area.maxX <= 640, "\(area)")
     }
 }

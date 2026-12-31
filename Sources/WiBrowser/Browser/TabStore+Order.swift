@@ -8,12 +8,12 @@ extension TabStore {
     private func isGrouped(_ tab: Tab) -> Bool { groups.contains { $0 === tab.group } }
     func tabs(in group: TabGroup) -> [Tab] { tabs.filter { $0.group === group && $0.rules.belongsToUser } }
 
-    /// 사이드바에 보일 묶음의 탭. 접었으면 지금 보는 것만 남긴다.
+    /// 탭 줄에 보일 묶음의 탭. 접었으면 지금 보는 것만 남긴다.
     func shownTabs(in group: TabGroup) -> [Tab] {
         tabs(in: group).filter { tab in !group.isCollapsed || panes.contains { $0 === tab } }
     }
 
-    /// 사이드바에 보이는 차례.
+    /// 탭 줄에 보이는 차례.
     var ordered: [Tab] {
         pinned + groups.flatMap(shownTabs) + loose
             + tabs.filter { !$0.rules.belongsToUser }.sorted { $0.rules.order < $1.rules.order }

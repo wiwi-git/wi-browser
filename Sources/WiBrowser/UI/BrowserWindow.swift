@@ -9,7 +9,7 @@ final class BrowserWindow: NSObject {
     let agents: Agents
     var store: TabStore { agents.store }
     @ObservationIgnored let window: NSWindow
-    var showsSidebar = true
+    var showsTabBar = true
     var showsFind = false
     var showsSettings = false
     /// 창의 알림은 설정에 가려지므로 설정에도 보인다.
@@ -36,7 +36,7 @@ final class BrowserWindow: NSObject {
     let describer: ScreenDescriber
     /// nil이면 AI가 연결됐을 때 저절로 보인다.
     private var activityChoice: Bool?
-    static let sidebarWidth = 230.0, bookmarksWidth = 250.0, translatorWidth = 410.0, activityWidth = 270.0
+    static let bookmarksWidth = 250.0, translatorWidth = 410.0, activityWidth = 270.0
     /// 창의 너비. 옮길 때마다 화면을 다시 짜지 않게 20씩 끊는다.
     private var width = 1280.0
     private var isWide: Bool { width >= 860 }
@@ -60,11 +60,6 @@ final class BrowserWindow: NSObject {
     private(set) var captionsFloat = false
     /// 전체 화면으로 보면서 자막을 켰으면 그 탭.
     var captionedFullscreen: Tab? { store.captions.state == .off ? nil : store.tabs.first(where: \.isFullscreen) }
-    /// 탭 목록. 북마크와 함께 놓아 페이지가 너무 좁아지면 북마크가 그 자리를 쓴다.
-    var sidebarShown: Bool {
-        let others = Self.sidebarWidth + Self.bookmarksWidth + (translatorShown ? Self.translatorWidth : 0) + (activityShown ? Self.activityWidth : 0)
-        return showsSidebar && (!showsBookmarks || width - others >= (store.beside == nil ? 380 : PaneContainer.minimumWidth * 2 + 10))
-    }
     var translatorShown: Bool { width >= translatorNeeds && translator.isShown }
     var activityShown: Bool { isWide && (fitsBoth || !translatorShown) && (activityChoice ?? !agents.sessions.isEmpty) }
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
@@ -207,7 +202,7 @@ final class BrowserWindow: NSObject {
     @objc func closeTab() {
         guard let tab = store.selected else { return }
         // 고정한 탭은 실수로 닫지 않게 한다.
-        if tab.isPinned, tab.rules.isUsersTab { return notice = Notice("고정한 탭입니다. 닫으려면 사이드바의 탭을 오른쪽 클릭하세요.") }
+        if tab.isPinned, tab.rules.isUsersTab { return notice = Notice("고정한 탭입니다. 닫으려면 탭 줄에서 그 탭을 오른쪽 클릭하세요.") }
         store.close(tab)
     }
     @objc func reopenTab() {
@@ -238,11 +233,7 @@ final class BrowserWindow: NSObject {
         if let name = await askName("탭 묶음의 이름", group.name) { store.rename(group, name) }
     }
     @objc func focusAddress() { addressFocus += 1 }
-    @objc func toggleSidebar() {
-        // 북마크가 자리를 대신 쓰고 있으면 탭 목록으로 돌아간다.
-        showsSidebar = !sidebarShown
-        if showsSidebar, !sidebarShown { showsBookmarks = false }
-    }
+    @objc func toggleTabBar() { showsTabBar.toggle() }
     @objc func openSettings() { showsSettings = true }
     func showSettings(_ page: SettingsPage) {
         settingsPage = page

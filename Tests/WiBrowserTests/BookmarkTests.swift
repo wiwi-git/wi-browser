@@ -98,22 +98,8 @@ extension BrowserTests {
         #expect(BookmarkImport.html("<A HREF=\"https://a.example/>가</A>\n<A HREF='https://b.example/'>나</A>").last?.title == "나", "따옴표가 닫히지 않아도 읽는다")
     }
 
-    @Test func 북마크_패널은_좁으면_탭_목록_자리를_쓰고_끌어다_놓으면_옮긴다() async throws {
+    @Test func 북마크를_끌어다_놓으면_옮긴다() async throws {
         let bookmarks = store.bookmarks
-        browser.window.setContentSize(NSSize(width: 1100, height: 600))
-        browser.windowDidResize(Notification(name: NSWindow.didResizeNotification))
-        browser.toggleBookmarks()
-        #expect(browser.showsBookmarks && browser.sidebarShown)
-        browser.window.setContentSize(NSSize(width: 700, height: 600))
-        browser.windowDidResize(Notification(name: NSWindow.didResizeNotification))
-        #expect(browser.showsBookmarks && !browser.sidebarShown)
-        browser.toggleSidebar()
-        #expect(!browser.showsBookmarks && browser.sidebarShown)
-        browser.toggleSidebar()
-        browser.toggleBookmarks()
-        browser.toggleSidebar()
-        #expect(!browser.showsBookmarks && browser.sidebarShown, "접어 둔 탭 목록도 한 번에 나온다")
-
         browser.askName = { _, _ in "일" }
         browser.newBookmarkFolder(with: (url("a"), "가"))
         await eventually("새 폴더에 넣음") { bookmarks[url("a")]?.folder == ["일"] }

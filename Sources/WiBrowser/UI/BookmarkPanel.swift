@@ -40,9 +40,6 @@ struct BookmarkPanel: View {
             }
             BookmarkList(browser: browser, query: query)
         }
-        // 탭 목록 없이 맨 왼쪽에 놓이면 창 버튼 자리를 비운다.
-        .padding(.top, browser.sidebarShown ? 0 : 28)
-        .overlay(alignment: .top) { if !browser.sidebarShown { TitleArea().frame(height: 28) } }
         .background(.regularMaterial)
         .onAppear { searching = true }
         .confirmationDialog("어디에서 북마크를 가져올까요?", isPresented: $picksSource) {

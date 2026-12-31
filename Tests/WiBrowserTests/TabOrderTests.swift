@@ -96,4 +96,11 @@ extension BrowserTests {
         #expect(store.find("여행 127").map(\.id) == [tab.id] && store.find("한글").map(\.id) == [tab.id])
         #expect(store.find("부산").isEmpty)
     }
+
+    @Test func 탭이_많아지면_탭_줄의_탭이_좁아지다가_멈춘다() {
+        #expect(TabBar.tabWidth(count: 2, groups: 0, in: 1200) == 210)
+        #expect((111..<209).contains(TabBar.tabWidth(count: 8, groups: 1, in: 1200)))
+        #expect(TabBar.tabWidth(count: 40, groups: 1, in: 1200) == 110)
+        #expect(TabBar.tabWidth(count: 0, groups: 0, in: 0) == 110)
+    }
 }

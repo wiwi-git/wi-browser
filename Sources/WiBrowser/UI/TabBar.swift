@@ -1,7 +1,12 @@
 import SwiftUI
 
-struct Sidebar: View {
+/// 도구 막대 아래의 탭 줄. 내 탭 다음에 AI의 탭이 연결별로 묶여 놓인다.
+struct TabBar: View {
     let browser: BrowserWindow
+    static let height = 38.0
+    /// 탭이 많으면 이만큼까지 좁히고, 더 많으면 옆으로 넘긴다.
+    private static let tabWidths = 110.0...210.0
+    @State private var width = 1000.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var store: TabStore { browser.store }
 
@@ -12,49 +17,70 @@ struct Sidebar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollViewReader { list in ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    header("내 탭") {
-                        Button("북마크", systemImage: "book") { browser.toggleBookmarks() }.hint("북마크 (⌥⌘B)")
-                        Button("열린 탭 찾기", systemImage: "magnifyingglass") { browser.findTab() }.hint("열린 탭 찾기 (⇧⌘F)")
-                        Button("새 탭", systemImage: "plus") { browser.newTab() }.hint("새 탭 (⌘T)")
-                    }
-                    rows(store.pinned)
-                    if !store.pinned.isEmpty { Divider().padding(.horizontal, 8).padding(.vertical, 3) }
-                    ForEach(store.groups.filter { !store.tabs(in: $0).isEmpty }) { group in
-                        GroupHeader(group: group, browser: browser)
-                        rows(store.shownTabs(in: group)).padding(.leading, 14)
-                    }
-                    rows(store.loose)
-                    ForEach(aiGroups, id: \.id) { group in
-                        header(group.session.label) {
-                            Button("모두 닫기", systemImage: "xmark") { browser.agents.closeAll(of: group.session) }
-                                .hint("이 AI의 탭 모두 닫기 (내가 넘긴 탭은 되찾음)")
-                        }.padding(.top, 10)
-                        rows(group.tabs)
-                    }
-                }.padding(8)
+        let groups = store.groups.filter { !store.tabs(in: $0).isEmpty }, aiGroups = aiGroups
+        let count = store.pinned.count + store.loose.count + groups.reduce(0) { $0 + store.shownTabs(in: $1).count } + aiGroups.reduce(0) { $0 + $1.tabs.count }
+        let tabWidth = Self.tabWidth(count: count, groups: groups.count + aiGroups.count, in: width)
+        HStack(spacing: 8) {
+            ScrollViewReader { list in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 4) {
+                        tabs(store.pinned, tabWidth)
+                        if !store.pinned.isEmpty { Divider().frame(height: 18) }
+                        ForEach(groups) { group in
+                            HStack(spacing: 4) {
+                                GroupHeader(group: group, browser: browser)
+                                tabs(store.shownTabs(in: group), tabWidth)
+                            }.background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
+                        }
+                        tabs(store.loose, tabWidth)
+                        ForEach(aiGroups, id: \.id) { group in
+                            HStack(spacing: 4) {
+                                AIHeader(session: group.session, browser: browser)
+                                tabs(group.tabs, tabWidth)
+                            }.background(group.session.color.opacity(0.12), in: .rect(cornerRadius: 7))
+                        }
+                    }.padding(.leading, 8).frame(maxHeight: .infinity)
+                }
+                .scrollIndicators(.never)
+                .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+                .onChange(of: store.selected?.id, initial: true) { _, id in show(id, in: list) }
+                .onChange(of: store.justOpened?.id) { _, id in show(id, in: list) }
             }
-            .onChange(of: store.justOpened?.id) { _, id in if let id { withAnimation(reduceMotion ? nil : .default) { list.scrollTo("탭 \(id)") } } }
-            }
-            if !store.downloads.items.isEmpty { DownloadList(downloads: store.downloads) }
+            IconButton("plus", "새 탭 (⌘T)") { browser.newTab() }
+            IconButton("magnifyingglass", "열린 탭 찾기 (⇧⌘F)") { browser.findTab() }
         }
-        .padding(.top, 36)
-        .overlay(alignment: .top) { TitleArea().frame(height: 36) }
-        .background(.regularMaterial)
+        .padding(.trailing, 12)
+        .frame(height: Self.height)
+        .accessibilityElement(children: .contain).accessibilityLabel("탭 줄")
     }
 
-    private func rows(_ tabs: [Tab]) -> some View {
-        ForEach(tabs) { TabRow(tab: $0, browser: browser).id("탭 \($0.id)") }
+    /// 묶음의 이름이 차지할 자리를 어림해 빼고 남은 너비를 나눈다.
+    static func tabWidth(count: Int, groups: Int, in width: Double) -> Double {
+        let each = (width - 20 - Double(groups) * 100) / Double(max(count, 1)) - 4
+        return min(max(each, tabWidths.lowerBound), tabWidths.upperBound)
     }
 
-    private func header(_ title: String, @ViewBuilder action: () -> some View) -> some View {
-        HStack {
-            Text(title).font(.caption.bold()).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            Spacer()
-            action().labelStyle(.iconOnly).buttonStyle(.borderless)
-        }.padding(.horizontal, 8).frame(height: 24)
+    private func tabs(_ tabs: [Tab], _ width: Double) -> some View {
+        ForEach(tabs) { TabItem(tab: $0, browser: browser).frame(width: width).id("탭 \($0.id)") }
+    }
+
+    private func show(_ id: Tab.ID?, in list: ScrollViewProxy) {
+        if let id { withAnimation(reduceMotion ? nil : .default) { list.scrollTo("탭 \(id)") } }
+    }
+}
+
+/// AI의 이름과 그 탭을 모두 닫는 버튼.
+private struct AIHeader: View {
+    let session: Session
+    let browser: BrowserWindow
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(session.label).font(.caption.bold()).foregroundStyle(session.color).lineLimit(1).accessibilityAddTraits(.isHeader)
+            Button("\(session.label)의 탭 모두 닫기", systemImage: "xmark") { browser.agents.closeAll(of: session) }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
+                .hint("이 AI의 탭 모두 닫기 (내가 넘긴 탭은 되찾음)")
+        }.padding(.leading, 8).fixedSize()
     }
 }
 
@@ -66,14 +92,13 @@ private struct GroupHeader: View {
 
     var body: some View {
         Button { store.collapse(group, !group.isCollapsed) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: group.isCollapsed ? "folder.fill" : "folder").foregroundStyle(.tint).frame(width: 16)
-                Text(group.name).fontWeight(.medium).lineLimit(1)
-                Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                Image(systemName: group.isCollapsed ? "folder.fill" : "folder").foregroundStyle(.tint)
+                Text(group.name).fontWeight(.medium).lineLimit(1).truncationMode(.tail).frame(maxWidth: 140)
                 if group.isCollapsed { Text("\(store.tabs(in: group).count)").font(.caption).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).rotationEffect(.degrees(group.isCollapsed ? 0 : 90))
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).rotationEffect(.degrees(group.isCollapsed ? 0 : 180))
             }
-            .padding(.horizontal, 8).frame(height: 30).contentShape(.rect)
+            .padding(.horizontal, 8).frame(height: 28).fixedSize().contentShape(.rect)
         }
         .buttonStyle(.plain)
         .hint(group.isCollapsed ? "\(group.name) 펴기" : "\(group.name) 접기")
@@ -87,7 +112,7 @@ private struct GroupHeader: View {
     }
 }
 
-private struct TabRow: View {
+private struct TabItem: View {
     let tab: Tab
     let browser: BrowserWindow
     private var store: TabStore { browser.store }
@@ -105,7 +130,7 @@ private struct TabRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Group {
                 if tab.isLoading {
                     ProgressView().controlSize(.mini)
@@ -127,8 +152,9 @@ private struct TabRow: View {
                 Circle().fill(.tint).frame(width: 7, height: 7)
             }
         }
-        .padding(.horizontal, 8).frame(height: 30)
-        .background(tab === store.selected ? AnyShapeStyle(.selection.opacity(0.35)) : tab === store.beside ? AnyShapeStyle(.selection.opacity(0.15)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
+        .padding(.horizontal, 8).frame(height: 28)
+        // 맥의 선택 색은 창이 앞에 없으면 회색이 되어 다른 탭과 구별되지 않는다.
+        .background(tab === store.selected ? AnyShapeStyle(.tint.opacity(0.4)) : tab === store.beside ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.4)), in: .rect(cornerRadius: 7))
         .background(Color.accentColor.opacity(flashes ? 0.7 : 0), in: .rect(cornerRadius: 7))
         // 새로 열린 탭은 잠깐 밝혔다가 서서히 되돌린다.
         .task(id: store.justOpened?.id) {
@@ -169,33 +195,5 @@ private struct TabRow: View {
         .accessibilityAction { store.select(tab) }
         .accessibilityAction(named: "탭 닫기") { store.close(tab) }
         .accessibilityAddTraits(tab === store.selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-private struct DownloadList: View {
-    let downloads: Downloads
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Divider()
-            HStack {
-                Text("다운로드").font(.caption.bold()).foregroundStyle(.secondary)
-                Spacer()
-                Button("목록 비우기", systemImage: "xmark") { downloads.clearFinished() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).hint("목록 비우기 (파일은 남음)")
-            }
-            ForEach(downloads.items.prefix(4)) { item in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).lineLimit(1).truncationMode(.middle)
-                    switch item.state {
-                    case .running: ProgressView(value: item.progress).controlSize(.small)
-                    case .done:
-                        Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([item.file]) }
-                            .buttonStyle(.link).font(.caption)
-                    case .failed(let reason): Text("실패: \(reason)").font(.caption).foregroundStyle(.red).lineLimit(2)
-                    }
-                }
-            }
-        }.padding(.horizontal, 14).padding(.bottom, 12)
     }
 }

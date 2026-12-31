@@ -29,11 +29,11 @@ extension BrowserTests {
         window.setFrame(NSRect(x: 100, y: 100, width: 900, height: 600), display: true)
         content.layoutSubtreeIfNeeded()
         let areas = titleAreas(in: content), before = window.frame
-        #expect(areas.count == 2)
+        #expect(areas.count == 1)
         // 이 맥의 설정과 상관없이 확인한다.
         for area in areas { area.doubleClickAction = { nil } }
-        // 사이드바 위, 도구 막대에서 제목 막대에 걸치는 높이와 그 아래.
-        for (x, down) in [(150.0, 18.0), (237, 6), (237, 40)] {
+        // 도구 막대에서 제목 막대에 걸치는 높이와 그 아래.
+        for (x, down) in [(237.0, 4.0), (237, 40)] {
             try await doubleClick(x, down)
             #expect(window.frame.width > before.width && window.frame.height > before.height, "\(x) \(down) \(window.frame)")
             try await doubleClick(x, down)

@@ -9,7 +9,7 @@ struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            IconButton("sidebar.left", "사이드바 (⇧⌘S)") { browser.toggleSidebar() }
+            IconButton("book", "북마크 (⌥⌘B)") { browser.toggleBookmarks() }
             IconButton("chevron.left", "뒤로 (⌘[)", isEnabled: tab?.canGoBack == true) { browser.back() }
             IconButton("chevron.right", "앞으로 (⌘])", isEnabled: tab?.canGoForward == true) { browser.forward() }
             // 버튼을 바꿔 끼우면 키보드와 VoiceOver가 있던 자리를 잃는다.
@@ -64,14 +64,15 @@ struct Toolbar: View {
                 IconButton("pip.enter", browser.store.floatingVideo.tab == nil ? "영상 작은 창 (⇧⌘I)" : "작은 창 닫기 (⇧⌘I)") { browser.toggleFloatingVideo() }
             }
             if browser.store.beside != nil { IconButton("rectangle.split.2x1", "화면 나누기 끝내기 (⌘\\)") { browser.toggleSplit() } }
+            if !browser.store.downloads.items.isEmpty { DownloadsButton(downloads: browser.store.downloads) }
             Menu { tools } label: { Image(systemName: "ellipsis.circle").frame(width: 20, height: 20) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .hint("더 보기").accessibilityLabel("더 보기")
                 .background(ExtensionPopupAnchor(browser: browser))
             IconButton("sidebar.right", "AI 활동 (⇧⌘A)") { browser.toggleActivity() }
         }
-        // 왼쪽에 아무것도 없으면 창 버튼 자리를 비운다.
-        .padding(.leading, browser.sidebarShown || browser.showsBookmarks ? 12 : 84)
+        // 창 버튼 자리를 비운다.
+        .padding(.leading, 84)
         .padding(.trailing, 12)
         .frame(height: 44)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
@@ -108,7 +109,7 @@ struct Toolbar: View {
         }
         Menu("확장 프로그램", systemImage: "puzzlepiece.extension") { ExtensionButtons(browser: browser) }
         Divider()
-        MenuButton("북마크 (⌥⌘B)", "book") { browser.toggleBookmarks() }
+        MenuButton(browser.showsTabBar ? "탭 줄 숨기기 (⇧⌘S)" : "탭 줄 보이기 (⇧⌘S)", "menubar.rectangle") { browser.toggleTabBar() }
         MenuButton("방문 기록 (⌘Y)", "clock") { browser.openHistory() }
     }
 

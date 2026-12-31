@@ -60,7 +60,7 @@ enum MainMenu {
             own("확대", #selector(BrowserWindow.zoomIn), "="),
             own("축소", #selector(BrowserWindow.zoomOut), "-"),
             own("기본 크기", #selector(BrowserWindow.zoomReset), "0"),
-            own("사이드바", #selector(BrowserWindow.toggleSidebar), "s", shift: true),
+            own("탭 줄 보이기/숨기기", #selector(BrowserWindow.toggleTabBar), "s", shift: true),
             own("화면 나누기/끝내기", #selector(BrowserWindow.toggleSplit), "\\"),
             own("나눈 화면의 다른 쪽으로", #selector(BrowserWindow.switchSide), "\\", shift: true),
             own("본문 크게 보기", #selector(BrowserWindow.toggleReader), "b", shift: true),

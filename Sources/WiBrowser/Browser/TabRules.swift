@@ -15,7 +15,7 @@ protocol TabRules: AnyObject {
     var belongsToUser: Bool { get }
     /// 사용자가 보던 탭. AI에게 넘긴 동안에도 그렇다. 저장하고, 고정을 지키고, 닫으면 다시 열 수 있게 한다.
     var isUsersTab: Bool { get }
-    /// 사이드바에서 사용자의 탭 다음에 놓이는 차례.
+    /// 탭 줄에서 사용자의 탭 다음에 놓이는 차례.
     var order: Int { get }
     /// 사용자가 허용한 인증서 예외를 쓸 수 있는지.
     var usesCertificateExceptions: Bool { get }

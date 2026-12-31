@@ -7,7 +7,7 @@ wi-mcp          얇은 브리지. AI 앱이 실행한다
    │ JSON 줄 단위, Unix 소켓 (0600)
 WiBrowser.app
    ├ App            조립과 시작
-   ├ UI             창, 사이드바, 활동 패널, 연결 창
+   ├ UI             창, 탭 줄, 활동 패널, 연결 창
    ├ Agent          AI 세션, 권한과 승인, 도구
    │   └ Tools      도구 하나 = 파일 하나
    ├ Browser        탭, 저장, 다운로드, 인증서, 확장
@@ -45,7 +45,7 @@ WiBrowser.app
 | 설정 | 값은 `Browser/Preferences`(`preferences.json`), 창은 `UI/SettingsView`. 새 갈래는 `SettingsPage`에 더한다. 읽기, 자막, 본문 보기의 설정은 그 기능이 저장한다 |
 | 화면 설명 | `UI/ScreenDescriber`(허락, 물음, 상태), `Integrations/ClaudeCode`(실행과 답 읽기), `Page/Screenshot.forUser`(찍기), `Page/SecretScript`(가릴 곳), 화면은 `UI/DescriptionCard`. 다른 AI를 쓰려면 `PictureModel`을 하나 더 만든다 |
 | 실시간 자막 | `Browser/LiveCaptions`(상태), `Browser/SoundTap`(브라우저의 소리 받기), `Browser/Captioner`(말과 소리를 글로), 화면은 `UI/CaptionBar`, 전체 화면 영상 위에서는 `UI/CaptionPanel`. [ADR 0006](adr/0006-live-captions.md) |
-| 소리 나는 탭 표시 | `Page/PageSound`가 지켜보고 `Tab.isPlayingSound`에 담아 사이드바에 보인다 |
+| 소리 나는 탭 표시 | `Page/PageSound`가 지켜보고 `Tab.isPlayingSound`에 담아 탭 줄에 보인다 |
 | 하지 못한 이유 알리기 | `Browser/Notice`를 만들고 `UI/FloatingBar`의 `NoticeBar`로 보인다. 소리로만 알리지 않는다. 메뉴와 단축키의 것은 `BrowserWindow.notice`에 넣는다 |
 | 움직임 | 새 움직임은 `accessibilityReduceMotion`이면 뺀다. 상태에 따라 그림이 바뀌는 버튼은 하나로 두고 그림만 바꾼다. 바꿔 끼우면 초점을 잃는다 |
 | VoiceOver | 저절로 나타나는 것은 `UI/Announcer`로 알린다. 그림뿐인 버튼에는 `accessibilityLabel`을 단다. 여러 뷰를 하나로 묶으면 `accessibilityAction`은 묶은 뒤에 단다 |

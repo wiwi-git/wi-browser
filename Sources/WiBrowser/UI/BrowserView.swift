@@ -4,41 +4,43 @@ struct BrowserView: View {
     @Bindable var browser: BrowserWindow
 
     var body: some View {
-        HStack(spacing: 0) {
-            if browser.sidebarShown {
-                Sidebar(browser: browser).frame(width: BrowserWindow.sidebarWidth)
-                Divider()
-            }
-            if browser.showsBookmarks {
-                BookmarkPanel(browser: browser).frame(width: BrowserWindow.bookmarksWidth)
-                Divider()
-            }
-            VStack(spacing: 0) {
-                Toolbar(browser: browser, tab: browser.store.selected)
-                if browser.showsFind { FindBar(browser: browser) }
-                Divider()
-                WebArea(view: browser.store.container)
-                    .overlay { PaneCovers(browser: browser) }
-                    .overlay(alignment: .bottom) {
-                        VStack(spacing: 0) {
-                            NewTabNotice(store: browser.store)
-                            if !browser.captionsFloat { CaptionBar(captions: browser.store.captions) }
-                            ReaderBar(browser: browser)
-                            DescriptionCard(browser: browser)
-                            ReadAloudBar(browser: browser)
-                            if let notice = browser.notice { NoticeBar(notice: notice) { browser.notice = nil } }
-                        }
+        VStack(spacing: 0) {
+            Toolbar(browser: browser, tab: browser.store.selected)
+            if browser.showsTabBar { TabBar(browser: browser) }
+            Divider()
+            HStack(spacing: 0) {
+                if browser.showsBookmarks {
+                    BookmarkPanel(browser: browser).frame(width: BrowserWindow.bookmarksWidth)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    if browser.showsFind {
+                        FindBar(browser: browser)
+                        Divider()
                     }
-                    .overlay(alignment: .top) { RequestBars(browser: browser) }
-                    .overlay(alignment: .top) { SuggestionList(suggestions: browser.suggestions, open: browser.go).padding(.horizontal, 40).padding(.top, 4) }
-            }
-            if browser.translatorShown {
-                Divider()
-                TranslatorPanel(browser: browser).frame(width: BrowserWindow.translatorWidth)
-            }
-            if browser.activityShown {
-                Divider()
-                ActivityPanel(browser: browser).frame(width: BrowserWindow.activityWidth)
+                    WebArea(view: browser.store.container)
+                        .overlay { PaneCovers(browser: browser) }
+                        .overlay(alignment: .bottom) {
+                            VStack(spacing: 0) {
+                                NewTabNotice(store: browser.store)
+                                if !browser.captionsFloat { CaptionBar(captions: browser.store.captions) }
+                                ReaderBar(browser: browser)
+                                DescriptionCard(browser: browser)
+                                ReadAloudBar(browser: browser)
+                                if let notice = browser.notice { NoticeBar(notice: notice) { browser.notice = nil } }
+                            }
+                        }
+                        .overlay(alignment: .top) { RequestBars(browser: browser) }
+                        .overlay(alignment: .top) { SuggestionList(suggestions: browser.suggestions, open: browser.go).padding(.horizontal, 40).padding(.top, 4) }
+                }
+                if browser.translatorShown {
+                    Divider()
+                    TranslatorPanel(browser: browser).frame(width: BrowserWindow.translatorWidth)
+                }
+                if browser.activityShown {
+                    Divider()
+                    ActivityPanel(browser: browser).frame(width: BrowserWindow.activityWidth)
+                }
             }
         }
         .overlay { HintLayer(hints: browser.hints) }
