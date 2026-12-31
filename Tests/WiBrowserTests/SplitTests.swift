@@ -92,5 +92,9 @@ extension BrowserTests {
         }
         let area = store.container.convert(store.container.bounds, to: nil)
         #expect(area.minX >= 0 && area.maxX <= 640, "\(area)")
+        browser.toggleBookmarks()
+        try await Task.sleep(for: .milliseconds(300))
+        let left = store.container.convert(store.container.bounds, to: nil)
+        #expect(left.minX >= 250 && left.maxX <= 640, "\(left)")
     }
 }

@@ -26,7 +26,7 @@ struct Toolbar: View {
                     Label("AI 프로필", systemImage: "sparkles").labelStyle(Shortened(isShort: isNarrow)).font(.caption).foregroundStyle(.purple)
                 }
                 if tab?.shownURL?.isUnencrypted == true {
-                    Label("주의: 암호화 안 됨", systemImage: "lock.open.fill").labelStyle(Shortened(isShort: isTight)).font(.caption).foregroundStyle(.orange).fixedSize()
+                    Label("주의: 암호화 안 됨", systemImage: "lock.open.fill").labelStyle(Shortened(isShort: isNarrow)).font(.caption).foregroundStyle(.orange).fixedSize()
                         .hint(Self.unencrypted).accessibilityHint(Self.unencrypted)
                 }
                 TextField("검색 또는 주소 입력", text: $text)
@@ -88,7 +88,6 @@ struct Toolbar: View {
 
     /// 좁으면 주소가 보이도록 표시를 그림으로 줄인다.
     private var isNarrow: Bool { width < 760 }
-    private var isTight: Bool { width < 520 }
 
     /// 늘 쓰지는 않는 기능. 막대에는 버튼을 더하지 않고 여기에 넣는다. 켠 동안에는 끄는 버튼이 막대나 화면 위에 따로 보인다.
     @ViewBuilder private var tools: some View {

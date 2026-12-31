@@ -7,12 +7,12 @@ struct DownloadsButton: View {
     @State private var showsList = false
 
     private var isRunning: Bool { downloads.items.contains { $0.state == .running } }
-    /// 가장 최근 것이 실패했다.
-    private var hasFailed: Bool { if case .failed = downloads.items.first?.state { true } else { false } }
-    private var label: String { isRunning ? "다운로드, 받는 중" : hasFailed ? "다운로드, 실패함" : "다운로드" }
+    /// 목록을 비울 때까지 남긴다. 뒤에 받은 것이 성공해도 실패를 놓치지 않게 한다.
+    private var hasFailed: Bool { downloads.items.contains { if case .failed = $0.state { true } else { false } } }
+    private var label: String { hasFailed ? "다운로드, 실패한 것이 있음" : isRunning ? "다운로드, 받는 중" : "다운로드" }
 
     var body: some View {
-        IconButton(isRunning ? "arrow.down.circle.dotted" : hasFailed ? "exclamationmark.circle" : "arrow.down.circle", label) { showsList.toggle() }
+        IconButton(hasFailed ? "exclamationmark.circle" : isRunning ? "arrow.down.circle.dotted" : "arrow.down.circle", label) { showsList.toggle() }
             .popover(isPresented: $showsList, arrowEdge: .bottom) { DownloadList(downloads: downloads).frame(width: 300) }
     }
 }

@@ -24,26 +24,30 @@ struct TabBar: View {
             ScrollViewReader { list in
                 ScrollView(.horizontal) {
                     HStack(spacing: 4) {
-                        tabs(store.pinned, tabWidth)
-                        if !store.pinned.isEmpty { Divider().frame(height: 18) }
-                        ForEach(groups) { group in
-                            HStack(spacing: 4) {
-                                GroupHeader(group: group, browser: browser)
-                                tabs(store.shownTabs(in: group), tabWidth)
-                            }.background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
-                        }
-                        tabs(store.loose, tabWidth)
+                        HStack(spacing: 4) {
+                            tabs(store.pinned, tabWidth)
+                            if !store.pinned.isEmpty { Divider().frame(height: 18) }
+                            ForEach(groups) { group in
+                                HStack(spacing: 4) {
+                                    GroupHeader(group: group, browser: browser)
+                                    tabs(store.shownTabs(in: group), tabWidth)
+                                }.background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
+                            }
+                            tabs(store.loose, tabWidth)
+                        }.accessibilityElement(children: .contain).accessibilityLabel("내 탭")
                         ForEach(aiGroups, id: \.id) { group in
                             HStack(spacing: 4) {
                                 AIHeader(session: group.session, browser: browser)
                                 tabs(group.tabs, tabWidth)
                             }.background(group.session.color.opacity(0.12), in: .rect(cornerRadius: 7))
                         }
-                    }.padding(.leading, 8).frame(maxHeight: .infinity)
+                    }.padding(.leading, 8).frame(maxHeight: .infinity).background(WheelArea())
                 }
                 .scrollIndicators(.never)
                 .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
                 .onChange(of: store.selected?.id, initial: true) { _, id in show(id, in: list) }
+                // 창을 좁혀도 보고 있는 탭이 줄 밖으로 나가지 않게 한다.
+                .onChange(of: width) { if let id = store.selected?.id { list.scrollTo("탭 \(id)") } }
                 .onChange(of: store.justOpened?.id) { _, id in show(id, in: list) }
             }
             IconButton("plus", "새 탭 (⌘T)") { browser.newTab() }
@@ -195,5 +199,33 @@ private struct TabItem: View {
         .accessibilityAction { store.select(tab) }
         .accessibilityAction(named: "탭 닫기") { store.close(tab) }
         .accessibilityAddTraits(tab === store.selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// 세로로만 도는 휠로도 탭 줄을 넘긴다. 맥은 가로 스크롤에 ⇧를 누르게 한다.
+private struct WheelArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> WheelView { WheelView() }
+    func updateNSView(_ view: WheelView, context: Context) {}
+}
+
+final class WheelView: NSView {
+    private var monitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, event.window === window, event.scrollingDeltaX == 0, event.scrollingDeltaY != 0 else { return event }
+            return scroll(at: event.locationInWindow, by: event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 30)) ? nil : event
+        }
+    }
+
+    /// 탭 줄 위에서 돌린 것이 아니면 아무것도 하지 않고 false를 준다.
+    func scroll(at place: NSPoint, by step: Double) -> Bool {
+        guard let list = enclosingScrollView, let content = list.documentView, list.bounds.contains(list.convert(place, from: nil)) else { return false }
+        let clip = list.contentView, last = max(content.frame.width - clip.bounds.width, 0)
+        clip.scroll(to: NSPoint(x: min(max(clip.bounds.minX - step, 0), last), y: clip.bounds.minY))
+        list.reflectScrolledClipView(clip)
+        return true
     }
 }

@@ -28,10 +28,10 @@ WiBrowser.app
 | AI 도구 | `WiProtocol/ToolCatalog`에 규격, `Agent/Tools/`에 파일, `ToolRegistry`에 한 줄. [MCP_TOOLS.md](MCP_TOOLS.md)도 고친다 |
 | 웹페이지가 요청하는 새로운 일 | `TabRules`에 항목 하나. 사용자 탭과 AI 탭이 각각 답한다 |
 | 방문 기록, 북마크 | `Browser`에 저장, `UI`에 화면. 다른 브라우저의 북마크는 `Browser/BookmarkImport`, 파이어폭스는 `Browser/FirefoxBookmarks`. 폴더는 북마크마다 적은 이름의 줄(`["여행", "일본"]`)이다 |
-| 도구 막대의 버튼 | 늘 쓰는 것이 아니면 `UI/Toolbar`의 "더 보기" 메뉴에 넣는다. 막대에는 지금 할 일이 있을 때만 보이는 버튼(AI 멈춤, 작은 창, 나누기 끝내기)을 둔다 |
+| 도구 막대의 버튼 | 늘 쓰는 것이 아니면 `UI/Toolbar`의 "더 보기" 메뉴에 넣는다. 막대에는 지금 할 일이 있을 때만 보이는 버튼(AI 멈춤, 작은 창, 나누기 끝내기, 다운로드)을 둔다 |
 | 휠 버튼 스크롤 | `UI/AutoScroll` |
 | 기본 브라우저 | `UI/DefaultBrowser`(확인, 바꾸기, 새 탭의 안내) |
-| 탭 고정, 묶음, 찾기, 다시 열기 | `Browser/TabStore+Order`(차례와 찾기), `Browser/TabGroup`, `Browser/ClosedTabs`, `Browser/TabArchive`(저장), 화면은 `UI/Sidebar`와 `UI/TabFinder` |
+| 탭 고정, 묶음, 찾기, 다시 열기 | `Browser/TabStore+Order`(차례와 찾기), `Browser/TabGroup`, `Browser/ClosedTabs`, `Browser/TabArchive`(저장), 화면은 `UI/TabBar`와 `UI/TabFinder` |
 | 화면 나누기 | `Browser/TabStore`(무엇을 옆에 볼지), `Browser/PaneContainer`(너비와 막대), 누른 쪽 고르기는 `UI/BrowserWindow`, 새 탭과 오류 화면은 `UI/BrowserView` |
 | 탭 넘기기 | `Agent/Agents`(넘기기, 되찾기, 닫기), `Agent/AITabRules`(`Loan`: 갈 수 있는 사이트), `Browser/TabStore`(웹뷰 바꾸기) |
 | 영상 작은 창 | `Browser/FloatingVideo` |

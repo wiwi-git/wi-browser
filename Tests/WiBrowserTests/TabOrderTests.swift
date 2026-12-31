@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 
 @testable import WiBrowser
@@ -102,5 +102,30 @@ extension BrowserTests {
         #expect((111..<209).contains(TabBar.tabWidth(count: 8, groups: 1, in: 1200)))
         #expect(TabBar.tabWidth(count: 40, groups: 1, in: 1200) == 110)
         #expect(TabBar.tabWidth(count: 0, groups: 0, in: 0) == 110)
+    }
+
+    @Test func 창을_좁혀도_보는_탭이_보이고_세로_휠로_탭_줄을_넘긴다() async throws {
+        func lists(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(lists) }
+        for _ in 0..<9 { store.open(nil, select: true) }
+        browser.window.setContentSize(NSSize(width: 1280, height: 600))
+        browser.window.orderFront(nil)
+        defer { browser.window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(600))
+        browser.window.setContentSize(NSSize(width: 640, height: 600))
+        try await Task.sleep(for: .milliseconds(600))
+        let content = try #require(browser.window.contentView)
+        let list = try #require(lists(content).first { list in
+            let frame = list.convert(list.bounds, to: nil)
+            return content.bounds.height - frame.maxY < 60 && frame.height < 50
+        })
+        #expect(list.documentVisibleRect.maxX >= list.documentView!.frame.width - 10, "\(list.documentVisibleRect)")
+        let before = list.documentVisibleRect.minX
+        #expect(before > 300)
+        func wheels(_ view: NSView) -> [WheelView] { ((view as? WheelView).map { [$0] } ?? []) + view.subviews.flatMap(wheels) }
+        let wheel = try #require(wheels(list).first), spot = list.convert(NSPoint(x: list.bounds.midX, y: list.bounds.midY), to: nil)
+        #expect(!wheel.scroll(at: NSPoint(x: 300, y: 100), by: 90), "페이지 위의 휠은 건드리지 않는다")
+        #expect(wheel.scroll(at: spot, by: 90) && list.documentVisibleRect.minX == before - 90)
+        #expect(wheel.scroll(at: spot, by: -9000) && list.documentVisibleRect.maxX <= list.documentView!.frame.width)
+        #expect(wheel.scroll(at: spot, by: 9000) && list.documentVisibleRect.minX == 0)
     }
 }
