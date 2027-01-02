@@ -45,6 +45,10 @@ extension BrowserTests {
         #expect(other.openInNewWindow(b, at: NSPoint(x: 500, y: 600)) == nil && browser.others.count == 1)
         // 첫 창의 탭 줄에 놓으면 돌아오고, 빈 창은 닫힌다.
         other.window.setFrame(NSRect(x: 100, y: 60, width: 640, height: 400), display: true)
+        // 다른 앱의 창이 이 자리를 덮고 있을 수 있다.
+        browser.isUncovered = { _ in false }
+        #expect(other.dropInfo(at: NSPoint(x: 400, y: browser.window.frame.maxY - 60)) == "창 옮기기", "가려진 창에는 넣지 않는다")
+        browser.isUncovered = { _ in true }
         #expect(!other.drop(b, at: NSPoint(x: 200, y: 200)), "창 안에 놓은 것은 차례만 바꾼다")
         #expect(other.drop(b, at: NSPoint(x: 400, y: browser.window.frame.maxY - 60)))
         #expect(store.tabs.map(\.id) == [a.id, b.id] && store.selected === b && browser.others.isEmpty)
@@ -88,6 +92,39 @@ extension BrowserTests {
         let given = try #require(agents.give(tab, to: session))
         #expect(given.store === store && session.currentTab === given && other.store.tabs.count == 1)
         #expect(!other.store.canMove(given) && other.openInNewWindow(given) == nil, "AI의 탭은 떼어 내지 않는다")
+    }
+
+    @Test func 뒤의_창이_닫혀도_쓰던_창은_그대로다() async throws {
+        let server = try await TestServer(["/2": (html, "<title>이</title>"), "/3": (html, "<title>삼</title>")])
+        let two = store.open(server.url("/2"), select: false), three = store.open(server.url("/3"), select: false)
+        defer { closeOthers() }
+        await eventually("열림") { two.title == "이" && three.title == "삼" && !two.isLoading && !three.isLoading }
+        let second = try #require(browser.openInNewWindow(two)), third = try #require(browser.openInNewWindow(three))
+        second.becomeFront()
+        store.save()
+        let again = TabStore(paths: paths)
+        again.restore()
+        #expect(again.selected?.url == server.url("/2"), "마지막에 쓰던 창의 탭을 본다")
+        store.pin(three, true)
+        third.window.close()
+        #expect(third.isClosed && !browser.isClosed && browser.front === second, "쓰던 창이 바뀌지 않는다")
+        #expect(three.store === store && three.isPinned, "고정한 탭은 첫 창으로 간다")
+        #expect(second.popupAnchor?.window === second.window && browser.popupAnchor !== second.popupAnchor)
+        second.window.close()
+        #expect(browser.front === browser)
+    }
+
+    @Test func 묻는_창이_떠_있는_창은_이어받지_않는다() async throws {
+        let server = try await TestServer(["/": (html, "<title>글</title>")]), tab = store.open(server.url("/"), select: false)
+        defer { closeOthers() }
+        await eventually("열림") { tab.title == "글" && !tab.isLoading }
+        let other = try #require(browser.openInNewWindow(tab))
+        let answer = Task { try await tab.webView.evaluateJavaScript("String(confirm('계속할까요?'))") as? String }
+        await eventually("묻는다") { other.window.attachedSheet != nil }
+        #expect(!browser.windowShouldClose(browser.window) && browser.others.count == 1 && browser.notice != nil)
+        // 마지막 탭이 사라지면 묻던 것을 취소하고 닫는다. 기다리던 페이지가 멈추지 않는다.
+        #expect(other.store.move([tab], to: store) && browser.others.isEmpty)
+        #expect(try await answer.value == "false")
     }
 
     @Test func 새_창은_화면_밖으로_나가지_않는다() {

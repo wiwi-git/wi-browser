@@ -287,7 +287,8 @@ final class TabStore {
         tab.isUnseen = false
         arrange()
         tab.wake()
-        extensions.didSelect(tab)
+        // 확장이 보는 고른 탭은 사용자가 쓰는 창의 것이다.
+        if front === self { extensions.didSelect(tab) }
         saveSoon()
     }
 
@@ -507,7 +508,7 @@ final class TabStore {
         guard isRestored else { return }
         // 확장의 페이지는 주소가 켤 때마다 바뀌어 다시 열 수 없다.
         let mine = allTabs.filter { $0.rules.isUsersTab && !$0.usesExtensionConfiguration }
-        archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === selected } ?? 0, groups: ([self] + others).flatMap(\.groups).map(\.saved)))
+        archive.write(SavedTabs(tabs: mine.map(\.saved), selected: mine.firstIndex { $0 === front.selected } ?? 0, groups: ([self] + others).flatMap(\.groups).map(\.saved)))
         history.save()
     }
 

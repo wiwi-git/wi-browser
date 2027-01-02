@@ -21,10 +21,7 @@ struct ExtensionPopupAnchor: NSViewRepresentable {
     let browser: BrowserWindow
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        browser.store.extensions.showPopup = { [weak view] popover in
-            guard let view, view.window != nil else { return }
-            popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
-        }
+        browser.popupAnchor = view
         return view
     }
     func updateNSView(_ view: NSView, context: Context) {}

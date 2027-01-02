@@ -129,8 +129,8 @@ extension BrowserTests {
         #expect(TabBar.steps(moved: -5000, index: 1, count: 4, each: 200) == -1)
     }
 
-    /// 앱에 마우스 이벤트를 보내 끈다. 시스템 포인터는 움직이지 않는다.
-    func drag(from start: NSPoint, to end: NSPoint, in window: NSWindow) async throws {
+    /// 앱에 마우스 이벤트를 보내 끈다. 시스템 포인터는 움직이지 않는다. `releases`가 거짓이면 놓지 않는다.
+    func drag(from start: NSPoint, to end: NSPoint, in window: NSWindow, releases: Bool = true) async throws {
         func send(_ type: NSEvent.EventType, _ place: NSPoint) async throws {
             let event = try #require(NSEvent.mouseEvent(
                 with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -143,7 +143,7 @@ extension BrowserTests {
             let part = Double(step) / 8
             try await send(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
         }
-        try await send(.leftMouseUp, end)
+        if releases { try await send(.leftMouseUp, end) }
         try await Task.sleep(for: .milliseconds(100))
     }
 
@@ -168,6 +168,13 @@ extension BrowserTests {
         #expect(store.selected === c, "끈 탭을 본다")
         try await drag(from: tabSpot(0, in: browser.window), to: NSPoint(x: tabSpot(0, in: browser.window).x + 4, y: tabSpot(0, in: browser.window).y), in: browser.window)
         #expect(store.loose.map(\.id) == [c, b, a].map(\.id), "손이 떨린 것은 끌기가 아니다")
+        // 놓는 이벤트를 놓치면 다음 누름이 제자리로 돌리고, 그다음부터 그대로 끌 수 있다.
+        try await drag(from: tabSpot(0, in: browser.window), to: tabSpot(2, in: browser.window), in: browser.window, releases: false)
+        #expect(store.loose.map(\.id) == [c, b, a].map(\.id))
+        try await drag(from: tabSpot(2, in: browser.window), to: tabSpot(2, in: browser.window), in: browser.window)
+        #expect(store.loose.map(\.id) == [c, b, a].map(\.id))
+        try await drag(from: tabSpot(2, in: browser.window), to: tabSpot(1, in: browser.window), in: browser.window)
+        #expect(store.loose.map(\.id) == [c, a, b].map(\.id) && store.selected === a)
     }
 
     @Test func 창을_좁혀도_보는_탭이_보이고_세로_휠로_탭_줄을_넘긴다() async throws {

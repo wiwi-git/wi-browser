@@ -3,7 +3,7 @@ import AppKit
 /// 창이 여럿일 때. AI의 탭은 늘 첫 창에 있고, 첫 창을 닫으면 남은 창 하나가 그 자리를 이어받는다.
 extension BrowserWindow {
     /// 첫 창부터 모두.
-    private var all: [BrowserWindow] { [first ?? self] + (first ?? self).others }
+    var all: [BrowserWindow] { [first ?? self] + (first ?? self).others }
     /// 사용자가 마지막으로 쓴 창.
     var front: BrowserWindow { all.first { $0.store === store.front } ?? self }
 
@@ -20,12 +20,13 @@ extension BrowserWindow {
         return receiver(at: place) != nil ? "이 창으로 옮기기" : store.tabs.count == 1 ? "창 옮기기" : "새 창으로 열기"
     }
 
-    /// 도구 막대와 탭 줄이 이 자리에 있는 다른 창.
+    /// 도구 막대와 탭 줄이 이 자리에 보이는 다른 창.
     private func receiver(at place: NSPoint) -> BrowserWindow? {
         all.first {
             let window = $0.window, top = Toolbar.height + TabBar.height
             return $0 !== self && window.isVisible && window.isOnActiveSpace && window.attachedSheet == nil
                 && NSRect(x: window.frame.minX, y: window.frame.maxY - top, width: window.frame.width, height: top).contains(place)
+                && $0.isUncovered(place)
         }
     }
 

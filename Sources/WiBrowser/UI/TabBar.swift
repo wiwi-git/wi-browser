@@ -85,7 +85,7 @@ struct TabBar: View {
     private func track(_ step: TabDragStep, _ each: Double) {
         switch step {
         case .began(let tab):
-            store.select(tab)
+            // 여기서 고르면 접은 묶음의 탭이 사라져 끄는 탭이 마우스에서 밀려난다. 놓을 때 고른다.
             drag = TabDrag(tab: tab, scrolled: scrolled)
         case .moved(let distance, let place):
             guard let tab = drag?.tab else { return }
@@ -93,6 +93,9 @@ struct TabBar: View {
             drag?.moved = distance
             drag?.isOutside = info != nil
             if let info { browser.tabGhost.follow(place, tab, info) } else { browser.tabGhost.hide() }
+        case .cancelled:
+            browser.tabGhost.hide()
+            drag = nil
         case .ended(let place):
             browser.tabGhost.hide()
             guard let tab = drag?.tab else { return }
@@ -107,7 +110,9 @@ struct TabBar: View {
             still.disablesAnimations = true
             withTransaction(still) {
                 drag = nil
-                if store.move(tab, by: steps) { Announcer.say("탭을 옮겼습니다") }
+                let hasMoved = store.move(tab, by: steps)
+                store.select(tab)
+                if hasMoved { Announcer.say("탭을 옮겼습니다") }
             }
         }
     }
@@ -290,6 +295,8 @@ enum TabDragStep {
     /// 누른 곳에서 옆으로 움직인 거리와, 화면에서의 자리.
     case moved(Double, NSPoint)
     case ended(NSPoint)
+    /// 놓은 것을 알 수 없다. 메뉴가 뜨면 놓는 이벤트가 오지 않는다.
+    case cancelled
 }
 
 /// 탭이 놓인 자리를 알려 준다. 누르기는 그대로 SwiftUI가 받는다.
@@ -321,8 +328,7 @@ final class StripInputView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let monitor { NSEvent.removeMonitor(monitor) }
-        pressed = nil
-        isDragging = false
+        cancel()
         monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             guard let self, event.window === window else { return event }
             guard event.type == .scrollWheel else { return drag(event) }
@@ -331,13 +337,24 @@ final class StripInputView: NSView {
         }
     }
 
+    private func cancel() {
+        pressed = nil
+        guard isDragging else { return }
+        isDragging = false
+        onDrag(.cancelled)
+    }
+
     private func drag(_ event: NSEvent) -> NSEvent? {
         let place = event.locationInWindow
         switch event.type {
         case .leftMouseDown:
+            // 아직 밀려난 채로 보이는 탭을 누른 것이라, 이번 누름은 제자리로 돌리는 데만 쓴다.
+            if isDragging {
+                cancel()
+                return nil
+            }
             // ⌃를 누른 클릭은 메뉴를 연다.
             pressed = event.modifierFlags.contains(.control) ? nil : tab(at: place).map { ($0, place) }
-            isDragging = false
             return event
         case .leftMouseDragged:
             guard let pressed else { return event }

@@ -64,8 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // 작은 창을 닫아도 첫 창이 최소화되어 있으면 끝내지 않는다.
-        browser?.window.isVisible != true && browser?.window.isMiniaturized != true
+        // 다른 창을 닫을 때 첫 창이 가려졌거나 최소화되어 있어도 끝내지 않는다.
+        browser?.isClosed != false
     }
     func applicationWillTerminate(_ notification: Notification) {
         browser?.store.save()

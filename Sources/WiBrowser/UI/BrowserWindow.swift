@@ -14,6 +14,14 @@ final class BrowserWindow: NSObject {
     /// 첫 창 말고 열린 창.
     @ObservationIgnored private(set) var others: [BrowserWindow] = []
     @ObservationIgnored let tabGhost = TabGhost()
+    /// 확장의 창을 붙일 자리.
+    @ObservationIgnored weak var popupAnchor: NSView?
+    /// 창이 닫혔다. 앱을 가렸거나 최소화한 것과 구별한다.
+    @ObservationIgnored private(set) var isClosed = false
+    /// 그 자리에서 다른 창에 가리지 않았는지. 테스트에서는 바꿔 끼운다.
+    @ObservationIgnored lazy var isUncovered: (NSPoint) -> Bool = { [window] in
+        NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) == window.windowNumber
+    }
     @ObservationIgnored let window: NSWindow
     var showsTabBar = true
     var showsFind = false
@@ -117,8 +125,17 @@ final class BrowserWindow: NSObject {
         }
         if let first {
             first.others.append(self)
-            store.didEmpty = { [weak self] in self?.window.close() }
+            store.didEmpty = { [weak self] in
+                guard let window = self?.window else { return }
+                // 묻는 창을 둔 채 닫으면 답을 기다리는 페이지가 멈춘다.
+                if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+                window.close()
+            }
         } else {
+            store.extensions.showPopup = { [weak self] popover in
+                guard let view = self?.front.popupAnchor, view.window != nil else { return }
+                popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+            }
             agents.didStayOnSite = { [weak self] in self?.explainStaying($0, $1) }
         }
         watchUserInput()
@@ -285,6 +302,7 @@ final class BrowserWindow: NSObject {
     @objc func openConnections() { showSettings(.connections) }
     @objc func openExtensions() { showSettings(.extensions) }
     func runExtension(_ id: String) {
+        becomeFront()
         if let tab = store.selected { store.extensions.run(id, in: tab) }
     }
     func openExtensionOptions(_ id: String) {
@@ -305,7 +323,7 @@ final class BrowserWindow: NSObject {
         let readAloud = store.readAloud
         // 읽을 것이 없는 새 탭에서는 다른 탭의 읽기를 멈추거나 잇는다.
         if readAloud.isOn(store.selected) || store.selected?.isBlank != false { return readAloud.toggle() }
-        describer.stopSpeaking()
+        for browser in all { browser.describer.stopSpeaking() }
         if let tab = store.selected { Task { await readAloud.start(tab) } }
     }
     @objc func stopReading() { store.readAloud.stop() }
@@ -337,6 +355,7 @@ final class BrowserWindow: NSObject {
     func speakDescription() {
         // 두 목소리가 겹치지 않게 한다.
         store.readAloud.stop()
+        for browser in all where browser !== self { browser.describer.stopSpeaking() }
         describer.speak()
     }
 
@@ -578,19 +597,27 @@ extension BrowserWindow: NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { becomeFront() }
     /// 첫 창에는 AI의 탭이 있다. 다른 창이 남아 있으면 그 창의 탭을 이어받고 남는다.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard let heir = others.last(where: { $0 === front }) ?? others.last else { return true }
-        succeed(heir)
+        guard let last = others.last else { return true }
+        // 묻는 창이 떠 있는 창은 이어받을 수 없다.
+        let ready = others.filter { $0.window.attachedSheet == nil }
+        if let heir = ready.last(where: { $0 === front }) ?? ready.last { succeed(heir) } else {
+            notice = Notice("다른 창이 답을 기다리고 있어 닫지 않았습니다. 그 창에 먼저 답해 주세요.")
+            last.window.makeKeyAndOrderFront(nil)
+        }
         return false
     }
     func windowWillClose(_ notification: Notification) {
+        isClosed = true
         guard let first else { return }
+        let wasFront = store.front === store
         store.didEmpty = {}
-        // 고정한 탭은 실수로 닫지 않게 첫 창으로 보낸다.
-        store.move(store.pinned, to: first.store)
+        // 고정한 탭은 실수로 닫지 않게 첫 창으로 보낸다. 하나를 옮기지 못해도 나머지는 옮긴다.
+        for tab in store.pinned { store.move([tab], to: first.store) }
         store.close(store.tabs)
         store.leave()
         first.others.removeAll { $0 === self }
-        first.becomeFront()
+        // 뒤에 있던 창이 닫혔으면 쓰던 창은 그대로다.
+        if wasFront { first.becomeFront() }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         describer.close()
