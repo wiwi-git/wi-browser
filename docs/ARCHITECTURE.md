@@ -31,9 +31,12 @@ WiBrowser.app
 | 도구 막대의 버튼 | 늘 쓰는 것이 아니면 `UI/Toolbar`의 "더 보기" 메뉴에 넣는다. 막대에는 지금 할 일이 있을 때만 보이는 버튼(AI 멈춤, 작은 창, 나누기 끝내기, 다운로드)을 둔다 |
 | 휠 버튼 스크롤 | `UI/AutoScroll` |
 | 기본 브라우저 | `UI/DefaultBrowser`(확인, 바꾸기, 새 탭의 안내) |
-| 탭 고정, 묶음, 차례, 찾기, 다시 열기 | `Browser/TabStore+Order`(차례와 찾기), `Browser/TabGroup`, `Browser/ClosedTabs`, `Browser/TabArchive`(저장), 화면은 `UI/TabBar`(끌기는 `StripInputView`)와 `UI/TabFinder` |
-| 창 여러 개 | 창마다 `BrowserWindow`와 `TabStore`가 하나씩이다. 로그인, 기록, 설정, 확장은 첫 창의 것을 함께 쓰고 저장도 첫 창이 한다. AI의 탭은 늘 첫 창에 있다(`Agents.store`). 탭은 `TabStore.move(_:to:)`로 옮기고, 떼어 내기와 이어받기는 `UI/BrowserWindow+Windows` |
-| 화면 나누기 | `Browser/TabStore`(무엇을 옆에 볼지), `Browser/PaneContainer`(너비와 막대), 누른 쪽 고르기는 `UI/BrowserWindow`, 새 탭과 오류 화면은 `UI/BrowserView` |
+| 탭 고정, 묶음, 차례, 찾기, 다시 열기 | `Browser/TabStore+Order`(차례와 찾기), `Browser/TabGroup`, `Browser/ClosedTabs`, `Browser/TabArchive`(저장), 화면은 `UI/TabBar`, `UI/TabItem`, `UI/TabFinder` |
+| 앱에 하나뿐인 것(기록, 설정, 로그인, 확장, 탭의 저장) | `Browser/BrowserData`. 값은 `store.history`처럼 바로 읽고, 동작은 `store.data.save()`처럼 부른다 |
+| 창마다 있는 것 | 탭과 선택은 `Browser/TabStore`, 창에 보이는 것은 `UI/BrowserWindow`. 메뉴와 버튼의 동작은 `BrowserWindow+Tabs`(탭), `+Page`(보고 있는 페이지), `+Windows`(떼어 내기, 이어받기)에 둔다 |
+| 사용자의 마우스와 키를 먼저 보는 일 | `UI/WindowInput`. 탭 줄 위의 휠과 끌기는 `UI/TabDrag` |
+| 창 여러 개 | AI의 탭은 늘 첫 창에 있다(`Agents.store`). 탭은 `TabStore.move(_:to:)`로 옮긴다 |
+| 화면 나누기 | `Browser/TabStore`(무엇을 옆에 볼지), `Browser/PaneContainer`(너비와 막대), 누른 쪽 고르기는 `UI/WindowInput`, 새 탭과 오류 화면은 `UI/BrowserView` |
 | 탭 넘기기 | `Agent/Agents`(넘기기, 되찾기, 닫기), `Agent/AITabRules`(`Loan`: 갈 수 있는 사이트), `Browser/TabStore`(웹뷰 바꾸기) |
 | 영상 작은 창 | `Browser/FloatingVideo` |
 | 확장 프로그램 | 실행은 WebKit이 맡고 관리는 `Browser/Extensions`. 광고 차단은 그 안의 `AdBlock`(직접 적은 목록), `FilterList`(목록 내려받기. 목록을 더하려면 `FilterSource`에 하나), `FilterRules`(규칙으로 바꾸기), `AdBlockUpdater`(갱신). [ADR 0005](adr/0005-web-extensions.md) |

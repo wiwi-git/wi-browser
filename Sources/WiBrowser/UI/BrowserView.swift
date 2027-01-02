@@ -14,8 +14,8 @@ struct BrowserView: View {
                     Divider()
                 }
                 VStack(spacing: 0) {
-                    if browser.showsFind {
-                        FindBar(browser: browser)
+                    if browser.find.isShown {
+                        FindBar(find: browser.find)
                         Divider()
                     }
                     WebArea(view: browser.store.container)

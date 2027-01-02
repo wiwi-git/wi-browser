@@ -9,7 +9,7 @@ extension BrowserTests {
         let server = try await TestServer([
             "/": (html, "<title>가</title><body style='margin:0;height:9000px'><a href='/b' style='display:block;height:100px'>링크</a>"), "/b": (html, "<title>나</title>"),
         ])
-        let tab = store.selected!, scroll = browser.autoScroll
+        let tab = store.selected!, scroll = browser.input.autoScroll
         tab.webView.load(URLRequest(url: server.url("/")))
         browser.window.contentView?.layoutSubtreeIfNeeded()
         browser.window.orderFront(nil)

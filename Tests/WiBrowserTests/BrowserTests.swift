@@ -120,12 +120,12 @@ struct BrowserTests {
         let server = try await TestServer(["/": (html, "<title>글</title>거북선은 군함이다")])
         browser.go(server.url("/").absoluteString)
         await eventually("열기") { store.selected!.title == "글" && !store.selected!.isLoading }
-        browser.findText = "군함"
-        await browser.find()
-        #expect(!browser.findMissed)
-        browser.findText = "비행기"
-        await browser.find()
-        #expect(browser.findMissed)
+        browser.find.text = "군함"
+        await browser.find.find()
+        #expect(!browser.find.isMissed)
+        browser.find.text = "비행기"
+        await browser.find.find()
+        #expect(browser.find.isMissed)
     }
 
     @Test func 열지_못한_주소를_알리고_다시_시도한다() async throws {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 private extension EnvironmentValues {
-    @Entry var announces: @MainActor () -> Bool = { true }
+    @Entry var barWindow: BrowserWindow?
 }
 
 /// 답을 기다리는 일. 웹페이지 위에 겹쳐 그려 페이지의 크기가 바뀌지 않게 한다.
@@ -15,7 +15,7 @@ struct RequestBars: View {
             SecurityBar(browser: browser)
         }
         // 막대는 모든 창에 보이지만 쓰는 창에서 한 번만 읽는다.
-        .environment(\.announces) { [weak browser] in browser.map { $0.front === $0 } ?? false }
+        .environment(\.barWindow, browser)
     }
 }
 
@@ -97,7 +97,7 @@ private struct Bar<Buttons: View>: View {
     let title: String
     let detail: String
     @ViewBuilder let buttons: Buttons
-    @Environment(\.announces) private var announces
+    @Environment(\.barWindow) private var window
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon).foregroundStyle(color).padding(.top, 2).accessibilityHidden(true)
@@ -119,7 +119,7 @@ private struct Bar<Buttons: View>: View {
         .overlay(alignment: .bottom) { Divider() }
         .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
         .accessibilityElement(children: .contain).accessibilityLabel(title)
-        .onChange(of: title, initial: true) { if announces() { Announcer.say("\(title). \(detail)") } }
+        .onChange(of: title, initial: true) { if window?.front === window { Announcer.say("\(title). \(detail)") } }
     }
 
     private var text: some View {

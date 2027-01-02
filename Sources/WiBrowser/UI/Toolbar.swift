@@ -164,28 +164,3 @@ struct GiveButtons: View {
         }
     }
 }
-
-struct FindBar: View {
-    @Bindable var browser: BrowserWindow
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack {
-            TextField("페이지에서 찾기", text: $browser.findText)
-                .accessibilityLabel("페이지에서 찾기")
-                .textFieldStyle(.roundedBorder).frame(width: 260)
-                .focused($focused)
-                .onSubmit { browser.findNext() }
-                .onExitCommand { browser.closeFind() }
-            Button("이전", systemImage: "chevron.up") { browser.findPrevious() }.hint("이전 찾기 (⇧⌘G)")
-            Button("다음", systemImage: "chevron.down") { browser.findNext() }.hint("다음 찾기 (⌘G)")
-            if browser.findMissed { Text("찾는 글이 없습니다").foregroundStyle(.secondary) }
-            Spacer()
-            Button("닫기", systemImage: "xmark") { browser.closeFind() }.hint("찾기 닫기 (esc)")
-        }
-        .labelStyle(.iconOnly).buttonStyle(.borderless)
-        .padding(.horizontal, 12).padding(.bottom, 8)
-        .onChange(of: browser.findFocus, initial: true) { focused = true }
-        .onChange(of: browser.findText) { browser.findMissed = false }
-    }
-}
