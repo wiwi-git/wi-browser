@@ -245,7 +245,7 @@ private struct ReadingSettings: View {
                 }
             }
             Section("본문 크게 보기") {
-                Picker("글자 크기", selection: .init(get: { store.reader.style.size }, set: { store.reader.change(.init(size: $0, theme: store.reader.style.theme), in: store.tabs) })) {
+                Picker("글자 크기", selection: .init(get: { store.reader.style.size }, set: { store.reader.change(.init(size: $0, theme: store.reader.style.theme), in: store.allTabs) })) {
                     ForEach(Reader.sizes, id: \.self) { Text("\(Int($0))").tag($0) }
                 }
                 Picker("색", selection: .init(get: { store.reader.style.theme }, set: browser.setReaderTheme)) { ForEach(Reader.Theme.allCases) { Text($0.label).tag($0) } }

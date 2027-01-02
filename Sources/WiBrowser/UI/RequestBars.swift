@@ -7,7 +7,7 @@ struct RequestBars: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(agents.approvals.pending) { ApprovalBar(approvals: agents.approvals, request: $0) }
-            ForEach(agents.sessions.filter { $0.handover != nil }) { HandoverBar(session: $0, agents: agents) }
+            ForEach(agents.sessions.filter { $0.handover != nil }) { HandoverBar(session: $0, browser: browser) }
             SecurityBar(browser: browser)
         }
     }
@@ -39,13 +39,13 @@ private struct ApprovalBar: View {
 
 private struct HandoverBar: View {
     let session: Session
-    let agents: Agents
+    let browser: BrowserWindow
     var body: some View {
         Bar(
             icon: "person.fill.questionmark", color: session.color, title: "\(session.label)이(가) 도움을 청합니다",
             detail: "AI가 쓴 글: \(session.handover?.reason ?? "")"
         ) {
-            if let tab = session.currentTab, agents.store.selected !== tab { Button("탭 보기") { agents.store.select(tab) } }
+            if let tab = session.currentTab, browser.store.selected !== tab { Button("탭 보기") { browser.store.show(tab) } }
             Button("안 하기") { session.handover?.done = false }
             Button("마쳤어요") { session.handover?.done = true }
         }

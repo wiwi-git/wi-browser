@@ -62,7 +62,7 @@ private struct SessionLog: View {
                         Button("일시정지", systemImage: "pause.fill") { agents.pause(session, "일시정지") }
                         Button("직접 조작", systemImage: "hand.point.up.left") {
                             agents.pause(session, "직접 조작")
-                            if let tab = session.currentTab { agents.store.select(tab) }
+                            if let tab = session.currentTab { agents.store.show(tab) }
                         }.disabled(session.currentTab == nil)
                     }
                 }.controlSize(.small)

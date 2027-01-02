@@ -54,12 +54,12 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     // 복원했지만 아직 열지 않은 탭은 웹뷰에 주소가 없다.
     func url(for context: WKWebExtensionContext) -> URL? { tab?.url }
     func title(for context: WKWebExtensionContext) -> String? { tab?.title }
-    func isSelected(for context: WKWebExtensionContext) -> Bool { tab != nil && owner?.store?.selected === tab }
-    func activate(for context: WKWebExtensionContext) async throws { if let tab { owner?.store?.select(tab) } }
-    func close(for context: WKWebExtensionContext) async throws { if let tab { owner?.store?.close(tab) } }
+    func isSelected(for context: WKWebExtensionContext) -> Bool { tab != nil && owner?.store?.front.selected === tab }
+    func activate(for context: WKWebExtensionContext) async throws { if let tab { tab.store?.select(tab) } }
+    func close(for context: WKWebExtensionContext) async throws { if let tab { tab.store?.close(tab) } }
 }
 
-/// 확장에게는 자리마다 서로 다른 창으로 보인다. 다른 쪽의 탭은 알 수 없다.
+/// 확장에게는 자리마다 서로 다른 창으로 보인다. 사용자의 창이 여럿이어도 하나로 보이고, 마지막에 쓴 창의 탭이 고른 탭이다. 다른 쪽의 탭은 알 수 없다.
 @MainActor
 final class ExtensionWindow: NSObject, WKWebExtensionWindow {
     private let space: ExtensionSpace
@@ -68,7 +68,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     init(_ space: ExtensionSpace) { self.space = space }
 
-    var tabs: [Tab] { store?.tabs.filter { $0.extensionSpace == space } ?? [] }
+    var tabs: [Tab] { store?.allTabs.filter { $0.extensionSpace == space } ?? [] }
 
     func handle(_ tab: Tab) -> ExtensionTab {
         if let handle = handles[tab.id] { return handle }
@@ -80,7 +80,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] { tabs.map(handle) }
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
-        store?.selected.flatMap { $0.extensionSpace == space ? handle($0) : nil }
+        store?.front.selected.flatMap { $0.extensionSpace == space ? handle($0) : nil }
     }
 }
 

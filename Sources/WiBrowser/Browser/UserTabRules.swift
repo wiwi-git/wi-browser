@@ -3,10 +3,6 @@ import WebKit
 
 /// 사용자가 연 탭. 보통의 브라우저처럼 사용자에게 직접 묻는다.
 final class UserTabRules: TabRules {
-    private weak var store: TabStore?
-
-    init(store: TabStore) { self.store = store }
-
     let belongsToUser = true
     let isUsersTab = true
     let order = 0
@@ -45,21 +41,21 @@ final class UserTabRules: TabRules {
 
     func files(for parameters: WKOpenPanelParameters, from host: String, in tab: Tab) async -> [URL]? {
         guard let window = tab.webView.window else { return nil }
-        return await store?.pickFiles(parameters, window)
+        return await tab.store?.pickFiles(parameters, window)
     }
 
     func rulesForPopup() -> any TabRules { self }
     func didOpen(popup: Tab, from opener: Tab) {
-        if store?.selected === opener { store?.select(popup) }
+        if opener.store?.selected === opener { opener.store?.select(popup) }
     }
     func didClose(_ tab: Tab) {}
     /// 로그인 창처럼 페이지가 닫은 것은 다시 열 목록에 넣지 않는다.
-    func pageDidClose(_ tab: Tab) { store?.close(tab, remembers: false) }
+    func pageDidClose(_ tab: Tab) { tab.store?.close(tab, remembers: false) }
 
     /// 어느 탭이 묻는지 보이게 그 탭을 앞에 둔다.
     private func show(_ tab: Tab) -> NSWindow? {
         guard let window = tab.webView.window else { return nil }
-        if store?.selected !== tab { store?.select(tab) }
+        if tab.store?.selected !== tab { tab.store?.select(tab) }
         return window
     }
 }

@@ -11,6 +11,8 @@ final class Tab: Identifiable {
     var webView: WKWebView { page.webView }
     /// 이 탭에서 할 수 있는 일. 탭을 만들 때 정해지고 바뀌지 않는다.
     @ObservationIgnored let rules: any TabRules
+    /// 이 탭이 든 창의 저장소. 닫으면 nil이다.
+    @ObservationIgnored weak var store: TabStore?
 
     // 화면에 그리는 값. WKWebView의 상태를 따라간다.
     private(set) var title = ""
@@ -63,7 +65,7 @@ final class Tab: Identifiable {
     @ObservationIgnored private var soundWatch: AnyObject?
     @ObservationIgnored private var watchers: Set<AnyCancellable> = []
 
-    init(id: Int, webView: WKWebView, profile: Profile, rules: any TabRules, onChange: @escaping () -> Void) {
+    init(id: Int, webView: WKWebView, profile: Profile, rules: any TabRules, onChange: @escaping (Tab) -> Void) {
         self.id = id
         page = Page(webView)
         self.profile = profile
@@ -73,7 +75,7 @@ final class Tab: Identifiable {
                 MainActor.assumeIsolated {
                     guard let self, self.pending == nil else { return }
                     apply(self, value)
-                    onChange()
+                    onChange(self)
                 }
             }.store(in: &watchers)
         }

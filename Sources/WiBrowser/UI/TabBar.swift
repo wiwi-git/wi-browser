@@ -75,6 +75,7 @@ struct TabBar: View {
                 .offset(x: offset(of: tab, in: tabs, width + Self.spacing))
                 // 끄는 탭은 마우스를 바로 따라가고, 비켜 주는 탭만 미끄러진다.
                 .animation(reduceMotion || drag == nil || drag?.tab === tab ? nil : .snappy(duration: 0.2), value: steps(in: tabs, width + Self.spacing))
+                .opacity(drag?.tab === tab && drag?.isOutside == true ? 0.35 : 1)
                 .zIndex(drag?.tab === tab ? 1 : 0)
         }
     }
@@ -86,9 +87,20 @@ struct TabBar: View {
         case .began(let tab):
             store.select(tab)
             drag = TabDrag(tab: tab, scrolled: scrolled)
-        case .moved(let distance): drag?.moved = distance
-        case .ended:
+        case .moved(let distance, let place):
             guard let tab = drag?.tab else { return }
+            let info = browser.dropInfo(at: place)
+            drag?.moved = distance
+            drag?.isOutside = info != nil
+            if let info { browser.tabGhost.follow(place, tab, info) } else { browser.tabGhost.hide() }
+        case .ended(let place):
+            browser.tabGhost.hide()
+            guard let tab = drag?.tab else { return }
+            if browser.dropInfo(at: place) != nil {
+                drag = nil
+                _ = browser.drop(tab, at: place)
+                return
+            }
             let steps = steps(in: store.row(of: tab), each)
             // 놓는 순간 밀어 둔 만큼과 새 차례가 맞바뀐다. 움직이면 탭이 튀어 보인다.
             var still = Transaction()
@@ -102,7 +114,7 @@ struct TabBar: View {
 
     /// 끄는 탭이 지금 몇 칸 옮겨 갔는지. 다른 줄의 탭을 끌고 있으면 0이다.
     private func steps(in tabs: [Tab], _ each: Double) -> Int {
-        guard let drag, let index = tabs.firstIndex(where: { $0 === drag.tab }) else { return 0 }
+        guard let drag, !drag.isOutside, let index = tabs.firstIndex(where: { $0 === drag.tab }) else { return 0 }
         return Self.steps(moved: drag.distance(scrolled), index: index, count: tabs.count, each: each)
     }
     /// `moved`만큼 끌면 몇 칸을 가는지. 고정한 탭과 묶음은 자기 자리 안에서만 움직인다.
@@ -111,7 +123,7 @@ struct TabBar: View {
     }
 
     private func offset(of tab: Tab, in tabs: [Tab], _ each: Double) -> Double {
-        guard let drag, let from = tabs.firstIndex(where: { $0 === drag.tab }), let index = tabs.firstIndex(where: { $0 === tab }) else { return 0 }
+        guard let drag, !drag.isOutside, let from = tabs.firstIndex(where: { $0 === drag.tab }), let index = tabs.firstIndex(where: { $0 === tab }) else { return 0 }
         if index == from { return min(max(drag.distance(scrolled), -Double(from) * each), Double(tabs.count - 1 - from) * each) }
         let to = from + steps(in: tabs, each)
         if from < index, index <= to { return -each }
@@ -129,6 +141,7 @@ private struct TabDrag {
     /// 끌기 시작할 때 탭 줄이 넘어가 있던 만큼. 끄는 동안 휠로 넘겨도 마우스를 따라가게 한다.
     let scrolled: Double
     var moved = 0.0
+    var isOutside = false
     func distance(_ now: Double) -> Double { moved + now - scrolled }
 }
 
@@ -248,6 +261,7 @@ private struct TabItem: View {
                     Button("새 묶음…") { Task { await browser.newGroup(with: tab) } }
                 }
                 if tab.group != nil { Button("묶음에서 빼기") { store.move(tab, to: nil) } }
+                if store.tabs.count > 1 { Button("새 창으로 옮기기") { browser.openInNewWindow(tab) } }
                 Divider()
             }
             Button("탭 닫기") { store.close(tab) }
@@ -273,9 +287,9 @@ private struct TabItem: View {
 
 enum TabDragStep {
     case began(Tab)
-    /// 누른 곳에서 옆으로 움직인 거리.
-    case moved(Double)
-    case ended
+    /// 누른 곳에서 옆으로 움직인 거리와, 화면에서의 자리.
+    case moved(Double, NSPoint)
+    case ended(NSPoint)
 }
 
 /// 탭이 놓인 자리를 알려 준다. 누르기는 그대로 SwiftUI가 받는다.
@@ -332,13 +346,13 @@ final class StripInputView: NSView {
                 isDragging = true
                 onDrag(.began(pressed.tab))
             }
-            onDrag(.moved(place.x - pressed.place.x))
+            onDrag(.moved(place.x - pressed.place.x, event.window?.convertPoint(toScreen: place) ?? .zero))
             return nil
         default:
             defer { pressed = nil }
             guard isDragging else { return event }
             isDragging = false
-            onDrag(.ended)
+            onDrag(.ended(event.window?.convertPoint(toScreen: place) ?? .zero))
             // 놓은 자리의 닫기 버튼이 눌리지 않게, 창 밖에서 놓은 것으로 전한다.
             return NSEvent.mouseEvent(
                 with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000), modifierFlags: event.modifierFlags, timestamp: event.timestamp,

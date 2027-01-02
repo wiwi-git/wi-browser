@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct Toolbar: View {
+    static let height = 44.0
     let browser: BrowserWindow
     let tab: Tab?
     @State private var text = ""
@@ -74,7 +75,7 @@ struct Toolbar: View {
         // 창 버튼 자리를 비운다.
         .padding(.leading, 84)
         .padding(.trailing, 12)
-        .frame(height: 44)
+        .frame(height: Self.height)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
         .background { TitleArea() }
         .onChange(of: tab?.id, initial: true) { text = tab?.shownURL?.absoluteString ?? "" }

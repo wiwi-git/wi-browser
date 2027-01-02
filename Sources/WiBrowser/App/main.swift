@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !urls.isEmpty else { return }
         Task {
             await ready?.value
-            browser?.openFromOtherApp(urls)
+            browser?.front.openFromOtherApp(urls)
         }
     }
 
@@ -63,7 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(1) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // 작은 창을 닫아도 첫 창이 최소화되어 있으면 끝내지 않는다.
+        browser?.window.isVisible != true && browser?.window.isMiniaturized != true
+    }
     func applicationWillTerminate(_ notification: Notification) {
         browser?.store.save()
         browser?.agents.log.flush()

@@ -93,6 +93,11 @@ enum MainMenu {
         return menu
     }
 
+    /// 창을 바꾸면 메뉴가 그 창에 쓰인다.
+    static func retarget(_ menu: NSMenu?, to browser: BrowserWindow) {
+        for item in (menu?.items ?? []).flatMap({ $0.submenu?.items ?? [] }) where item.target is BrowserWindow { item.target = browser }
+    }
+
     private static func add(_ main: NSMenu, _ title: String, _ items: [Item]) {
         let menu = NSMenu(title: title)
         for item in items {

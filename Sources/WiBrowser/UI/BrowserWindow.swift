@@ -7,7 +7,13 @@ import WebKit
 @MainActor @Observable
 final class BrowserWindow: NSObject {
     let agents: Agents
-    var store: TabStore { agents.store }
+    /// 이 창의 탭.
+    let store: TabStore
+    /// 첫 창. 자기가 첫 창이면 nil이다.
+    @ObservationIgnored private(set) weak var first: BrowserWindow?
+    /// 첫 창 말고 열린 창.
+    @ObservationIgnored private(set) var others: [BrowserWindow] = []
+    @ObservationIgnored let tabGhost = TabGhost()
     @ObservationIgnored let window: NSWindow
     var showsTabBar = true
     var showsFind = false
@@ -61,7 +67,7 @@ final class BrowserWindow: NSObject {
     /// 전체 화면으로 보면서 자막을 켰으면 그 탭.
     var captionedFullscreen: Tab? { store.captions.state == .off ? nil : store.tabs.first(where: \.isFullscreen) }
     var translatorShown: Bool { width >= translatorNeeds && translator.isShown }
-    var activityShown: Bool { isWide && (fitsBoth || !translatorShown) && (activityChoice ?? !agents.sessions.isEmpty) }
+    var activityShown: Bool { isWide && (fitsBoth || !translatorShown) && (activityChoice ?? (first == nil && !agents.sessions.isEmpty)) }
     /// 메뉴나 단축키로 시킨 일을 하지 못한 이유.
     var notice: Notice?
     @ObservationIgnored let autoScroll = AutoScroll()
@@ -73,10 +79,13 @@ final class BrowserWindow: NSObject {
     private(set) var addressFocus = 0
     private(set) var findFocus = 0
 
-    init(agents: Agents) {
+    /// `first`를 주면 창을 하나 더 연다.
+    init(agents: Agents, beside first: BrowserWindow? = nil) {
         self.agents = agents
-        connections = Connections(paths: agents.store.paths)
-        security = SecurityUpdates(paths: agents.store.paths)
+        self.first = first
+        store = first.map { TabStore(beside: $0.store) } ?? agents.store
+        connections = first?.connections ?? Connections(paths: agents.store.paths)
+        security = first?.security ?? SecurityUpdates(paths: agents.store.paths)
         translator = Translator(paths: agents.store.paths)
         describer = ScreenDescriber(paths: agents.store.paths)
         window = NSWindow(
@@ -96,12 +105,22 @@ final class BrowserWindow: NSObject {
         window.contentView = host
         window.center()
         // 테스트와 개발용 실행이 사용자의 창 크기를 읽거나 바꾸지 않게 한다.
-        if !store.paths.isTest { window.setFrameAutosaveName("main") }
+        if !store.paths.isTest, first == nil { window.setFrameAutosaveName("main") }
         window.delegate = self
         measure()
         translator.openElsewhere = { [weak self] in self?.store.open($0, select: true) }
         store.translate = { [weak self] in self?.translate($0) }
-        agents.didStayOnSite = { [weak self] in self?.explainStaying($0, $1) }
+        store.comeForward = { [weak self] in
+            guard let window = self?.window, !window.isKeyWindow else { return }
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
+        if let first {
+            first.others.append(self)
+            store.didEmpty = { [weak self] in self?.window.close() }
+        } else {
+            agents.didStayOnSite = { [weak self] in self?.explainStaying($0, $1) }
+        }
         watchUserInput()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(placeCaptions), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -181,9 +200,12 @@ final class BrowserWindow: NSObject {
             "넘기기")
         // 묻는 동안 다른 사이트로 옮겨 갔으면 허락한 것과 다르다.
         guard isSure else { return }
+        let isElsewhere = tab.store !== agents.store
         guard tab.url?.host() == host, agents.give(tab, to: session) != nil else {
             return notice = Notice("그사이 페이지나 연결이 바뀌어 넘기지 않았습니다.")
         }
+        // 이 창은 마지막 탭을 넘기면 닫힌다. 탭이 간 첫 창에서 알린다.
+        if isElsewhere { (first ?? self).notice = Notice("넘긴 탭을 AI의 탭이 모인 이 창으로 옮겼습니다.") }
         Announcer.say("\(session.label)에게 넘겼습니다")
     }
     /// 보고 있는 탭이 움직이지 않은 이유와 할 일을 알린다.
@@ -335,7 +357,7 @@ final class BrowserWindow: NSObject {
         }
     }
     func setReaderTheme(_ theme: Reader.Theme) {
-        store.reader.change(.init(size: store.reader.style.size, theme: theme), in: store.tabs)
+        store.reader.change(.init(size: store.reader.style.size, theme: theme), in: store.allTabs)
     }
 
     @objc func toggleTranslator() {
@@ -384,7 +406,7 @@ final class BrowserWindow: NSObject {
                 guard ![.rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel].contains(event.type) else { return false }
                 if event.type != .keyUp { self.hints.hide() }
                 if self.isExtraClick(event) { return true }
-                if event.type == .keyDown { self.agents.userFocus.reclaim(in: self.window, unless: self.page) }
+                if event.type == .keyDown, self.first == nil { self.agents.userFocus.reclaim(in: self.window, unless: self.page) }
                 self.chooseSide(event)
                 self.noticeUser(event)
                 return false
@@ -466,7 +488,7 @@ final class BrowserWindow: NSObject {
         if selected.owner != nil {
             showBeside(store.tabs.last { $0.owner == nil } ?? store.open(nil, select: false))
         } else {
-            let working = agents.sessions.last { $0.connected && $0.currentTab != nil }?.currentTab
+            let working = agents.sessions.last { $0.connected && $0.currentTab?.store === store }?.currentTab
             showBeside(working ?? store.tabs.last { $0 !== selected } ?? store.open(nil, select: false))
         }
         store.dismissNotice()
@@ -507,11 +529,11 @@ final class BrowserWindow: NSObject {
         guard let tab = store.selected else { return }
         if tab.showsReader {
             let reader = store.reader
-            if let step { reader.resize(step, in: store.tabs) } else { reader.change(.init(theme: reader.style.theme), in: store.tabs) }
+            if let step { reader.resize(step, in: store.allTabs) } else { reader.change(.init(theme: reader.style.theme), in: store.allTabs) }
             return Announcer.say("글자 크기 \(Int(reader.style.size))")
         }
-        store.siteZoom.step(step, in: tab, of: store.tabs)
-        store.reader.refresh(store.tabs)
+        store.siteZoom.step(step, in: tab, of: store.allTabs)
+        store.reader.refresh(store.allTabs)
         Announcer.say("확대 \(Int((tab.webView.pageZoom * 100).rounded()))%")
     }
     @objc func nextTab() { step(1) }
@@ -553,4 +575,27 @@ extension BrowserWindow: NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { measure() }
     /// 다른 앱에서 쓰는 마우스를 따라 뒤의 페이지가 움직이지 않게 한다.
     func windowDidResignKey(_ notification: Notification) { autoScroll.cancel() }
+    func windowDidBecomeKey(_ notification: Notification) { becomeFront() }
+    /// 첫 창에는 AI의 탭이 있다. 다른 창이 남아 있으면 그 창의 탭을 이어받고 남는다.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let heir = others.last(where: { $0 === front }) ?? others.last else { return true }
+        succeed(heir)
+        return false
+    }
+    func windowWillClose(_ notification: Notification) {
+        guard let first else { return }
+        store.didEmpty = {}
+        // 고정한 탭은 실수로 닫지 않게 첫 창으로 보낸다.
+        store.move(store.pinned, to: first.store)
+        store.close(store.tabs)
+        store.leave()
+        first.others.removeAll { $0 === self }
+        first.becomeFront()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        describer.close()
+        if captionsFloat { captionPanel.hide() }
+        // 누른 버튼이 아직 이 창 안에서 일하고 있을 수 있다.
+        Task { window.contentView = nil }
+    }
 }

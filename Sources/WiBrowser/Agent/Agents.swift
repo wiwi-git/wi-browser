@@ -57,7 +57,7 @@ final class Agents {
 
     /// 개인 프로필로 연 보통 웹페이지만 넘길 수 있다.
     func canGive(_ tab: Tab) -> Bool {
-        store.tabs.contains { $0 === tab } && tab.rules.belongsToUser && tab.profile == .personal && !tab.usesExtensionConfiguration && !tab.page.isUnsafe && tab.loadError == nil
+        tab.store != nil && tab.rules.belongsToUser && tab.profile == .personal && !tab.usesExtensionConfiguration && !tab.page.isUnsafe && tab.loadError == nil
             && tab.url?.recordable?.host()?.isEmpty == false && gate.permissions.level(tab.url?.host() ?? "") != .block
     }
 
@@ -65,6 +65,8 @@ final class Agents {
     @discardableResult
     func give(_ tab: Tab, to session: Session) -> Tab? {
         guard session.connected, canGive(tab), let host = tab.url?.host() else { return nil }
+        // AI의 탭은 모두 첫 창에 있다.
+        if let other = tab.store, other !== store, !other.move([tab], to: store) { return nil }
         let site = SitePermissions.normalize(host)
         // 전에 그 사이트의 조작을 거절했어도 이번에 넘기며 허락한 것이 앞선다.
         gate.forgetRefusal(of: site, for: session)

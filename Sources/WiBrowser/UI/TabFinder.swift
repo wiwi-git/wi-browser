@@ -47,7 +47,7 @@ struct TabFinder: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(tab.label).lineLimit(1)
-                    if let place = tab.owner?.label ?? tab.group?.name ?? (tab.isPinned ? "고정" : nil) {
+                    if let place = tab.owner?.label ?? tab.group?.name ?? (tab.isPinned ? "고정" : tab.store !== browser.store ? "다른 창" : nil) {
                         Text(place).font(.caption).foregroundStyle(tab.owner?.color ?? .secondary)
                     }
                 }
@@ -61,6 +61,6 @@ struct TabFinder: View {
 
     private func open(_ tab: Tab) {
         browser.showsTabFinder = false
-        browser.store.select(tab)
+        browser.store.show(tab)
     }
 }
