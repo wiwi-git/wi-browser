@@ -38,7 +38,7 @@ extension BrowserTests {
         store.pin(tabs.first { $0.title == "가" }!, true)
         store.group(tabs.first { $0.title == "나" }!, named: "일")
         store.preferences.set(\.startsFresh, true)
-        store.save()
+        store.data.save()
 
         let next = TabStore(paths: paths)
         next.restore()
@@ -47,10 +47,10 @@ extension BrowserTests {
         #expect(next.selected?.title == "나" && next.selected?.group?.name == "일", "보던 탭이 먼저, 묶음째로 돌아온다")
         next.reopenClosed()
         #expect(next.selected?.title == "다")
-        next.save()
+        next.data.save()
         #expect(TabArchiveProbe.titles(paths).sorted() == ["가", "나", "다"], "되살린 탭까지 다시 저장한다")
 
-        store.save()
+        store.data.save()
         let early = TabStore(paths: paths)
         let opened = early.open(server.url("/a"), select: true)
         early.restore()
@@ -67,11 +67,11 @@ extension BrowserTests {
         let ai = store.open(server.url("/"), profile: .ai, rules: AITabRules(session: Session(id: 1), agents: agents), select: false)
         tab.webView.load(URLRequest(url: server.url("/")))
         await eventually("열림") { tab.title == "가" && ai.title == "가" }
-        store.setZoom(1.5)
+        store.data.setZoom(1.5)
         #expect(tab.webView.pageZoom == 1.5 && ai.webView.pageZoom == 1)
         browser.zoomOut()
         #expect(tab.webView.pageZoom == 1.25)
-        store.setZoom(2)
+        store.data.setZoom(2)
         #expect(tab.webView.pageZoom == 1.25, "따로 정한 사이트는 그대로다")
         browser.zoomReset()
         #expect(tab.webView.pageZoom == 2)
@@ -112,7 +112,7 @@ extension BrowserTests {
         #expect(store.history.visits.map(\.title) == ["하나"])
         store.history.removeAll()
         #expect(store.hasTraces, "확대 기록만 있어도 지울 수 있다")
-        store.clearHistory()
+        store.data.clearHistory()
         #expect(!store.hasTraces)
         store.history.record(server.url("/a"), title: "하나")
 
@@ -134,7 +134,7 @@ extension BrowserTests {
         func cookies(_ tab: Tab) async -> Int { await tab.webView.configuration.websiteDataStore.httpCookieStore.allCookies().count }
         for _ in 0..<50 where await cookies(mine) + cookies(ai) < 2 { try await Task.sleep(for: .milliseconds(100)) }
         #expect(await cookies(mine) == 1)
-        await store.clearSites(.personal)
+        await store.data.clearSites(.personal)
         #expect(await cookies(mine) == 0)
         #expect(await cookies(ai) == 1)
     }

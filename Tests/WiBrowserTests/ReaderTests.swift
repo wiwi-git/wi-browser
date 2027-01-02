@@ -144,7 +144,7 @@ extension BrowserTests {
         #expect(tab.webView.pageZoom == 1)
         // 간 곳이 드러나므로 방문 기록과 함께 지운다.
         browser.zoomIn()
-        store.clearHistory()
+        store.data.clearHistory()
         #expect(store.history.visits.isEmpty && SiteZoom(paths: paths, preferences: store.preferences).zoom(for: tab.url) == 1)
     }
 

@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.isClosed != false
     }
     func applicationWillTerminate(_ notification: Notification) {
-        browser?.store.save()
+        browser?.store.data.save()
         browser?.agents.log.flush()
         unlink(ControlSocket.path)
     }

@@ -139,7 +139,7 @@ extension BrowserTests {
         #expect(given.webView.configuration.webExtensionController !== store.returnToUser(given).webView.configuration.webExtensionController)
         for space in ExtensionSpace.allCases {
             let window = ExtensionWindow(space)
-            window.store = store
+            window.data = store.data
             let count = space == .personal ? 1 : 0
             #expect(window.tabs.count == count)
         }
@@ -197,13 +197,13 @@ extension BrowserTests {
         // 기록에서 지운 페이지는 닫은 탭으로도 남지 않는다.
         store.close(back)
         #expect(store.canReopen)
-        store.forget(server.url("/"))
+        store.data.forget(server.url("/"))
         #expect(!store.canReopen)
     }
 
     @Test func 복원하기_전에_만든_묶음과_열지_못한_주소가_남는다() async throws {
         store.group(store.selected!, named: "옛것")
-        store.save()
+        store.data.save()
         let again = TabStore(paths: paths)
         again.group(again.open(nil, select: true), named: "새것")
         again.restore()

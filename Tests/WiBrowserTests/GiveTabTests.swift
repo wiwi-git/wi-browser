@@ -78,7 +78,7 @@ extension BrowserTests {
         agents.join(session)
         let given = try #require(agents.give(mine, to: session))
         await eventually("같은 페이지") { given.title.contains("personal") && !given.isLoading }
-        store.save()
+        store.data.save()
         #expect(try String(contentsOfFile: paths.tabs, encoding: .utf8).contains("get"), "넘긴 탭도 내 탭으로 저장한다")
         _ = await call(router, session, "tabs", ["action": "close"])
         #expect(store.tabs.count == 1 && store.selected?.rules.belongsToUser == true)

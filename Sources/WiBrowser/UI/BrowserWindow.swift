@@ -91,7 +91,7 @@ final class BrowserWindow: NSObject {
     init(agents: Agents, beside first: BrowserWindow? = nil) {
         self.agents = agents
         self.first = first
-        store = first.map { TabStore(beside: $0.store) } ?? agents.store
+        store = first.map { TabStore(data: $0.store.data) } ?? agents.store
         connections = first?.connections ?? Connections(paths: agents.store.paths)
         security = first?.security ?? SecurityUpdates(paths: agents.store.paths)
         translator = Translator(paths: agents.store.paths)
@@ -614,7 +614,7 @@ extension BrowserWindow: NSWindowDelegate {
         // 고정한 탭은 실수로 닫지 않게 첫 창으로 보낸다. 하나를 옮기지 못해도 나머지는 옮긴다.
         for tab in store.pinned { store.move([tab], to: first.store) }
         store.close(store.tabs)
-        store.leave()
+        store.data.leave(store)
         first.others.removeAll { $0 === self }
         // 뒤에 있던 창이 닫혔으면 쓰던 창은 그대로다.
         if wasFront { first.becomeFront() }

@@ -523,7 +523,7 @@ extension BrowserTests {
     @Test func 복원하기_전에_연_탭을_그대로_둔다() throws {
         store.restore()
         store.open(URL(string: "https://example.com/")!, select: true)
-        store.save()
+        store.data.save()
         let next = TabStore(paths: paths), mine = next.open(nil, select: true)
         next.restore()
         #expect(next.selected === mine && next.tabs.count > 1)
@@ -532,9 +532,9 @@ extension BrowserTests {
     @Test func 복원하기_전에는_지난_탭을_덮어쓰지_않는다() throws {
         let server = URL(string: "https://example.com/")!
         store.open(server, select: true)
-        store.save()
+        store.data.save()
         let next = TabStore(paths: paths)
-        next.save()
+        next.data.save()
         next.restore()
         #expect(next.tabs.contains { $0.url == server })
     }

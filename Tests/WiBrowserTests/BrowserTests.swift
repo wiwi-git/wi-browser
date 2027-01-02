@@ -83,7 +83,7 @@ struct BrowserTests {
         agents.open(server.url("/1"), for: Session(id: 1))
         let other = store.open(server.url("/1"), select: true)
         await eventually("다른 탭") { other.title == "하나" }
-        store.save()
+        store.data.save()
 
         let again = TabStore(paths: paths)
         again.restore()
@@ -92,7 +92,7 @@ struct BrowserTests {
         let restored = again.tabs[0]
         #expect(restored.webView.url == nil, "고르기 전에는 불러오지 않는다")
         // 불러오지 않은 탭도 다시 저장된다.
-        again.save()
+        again.data.save()
         again.select(restored)
         await eventually("복원한 페이지") { restored.webView.title == "둘" }
         await eventually("뒤로 갈 수 있다") { restored.canGoBack }

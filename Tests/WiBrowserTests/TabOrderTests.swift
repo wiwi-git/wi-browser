@@ -21,7 +21,7 @@ extension BrowserTests {
         #expect(store.selected === a)
         browser.askName = { _, current in current + " 계획" }
         await browser.rename(group)
-        store.save()
+        store.data.save()
 
         let again = TabStore(paths: paths)
         again.restore()
@@ -80,7 +80,7 @@ extension BrowserTests {
         store.close(agents.open(server.url("/1"), for: Session(id: 1)))
         #expect(!store.canReopen)
         store.close(back)
-        store.clearHistory()
+        store.data.clearHistory()
         #expect(!store.canReopen)
         browser.reopenTab()
         #expect(browser.notice != nil)
@@ -116,7 +116,7 @@ extension BrowserTests {
         #expect(!store.move(b, by: 1), "고정한 탭은 고정한 탭끼리만 옮긴다")
         #expect(store.move(c, by: -1) && store.ordered.map(\.id) == [b, c, d, a, ai].map(\.id))
         await eventually("열림") { tabs.allSatisfy { $0.url != nil && !$0.isLoading } }
-        store.save()
+        store.data.save()
         let again = TabStore(paths: paths)
         again.restore()
         #expect(again.ordered.map { $0.url?.path() } == ["/b", "/c", "/d", "/a"])

@@ -159,7 +159,7 @@ private struct AppearanceSettings: View {
                 Note("밝기를 지원하는 웹사이트도 함께 바뀝니다.")
             }
             Section("페이지 크기") {
-                Picker("기본 확대", selection: .init(get: { preferences.values.zoom }, set: browser.store.setZoom)) {
+                Picker("기본 확대", selection: .init(get: { preferences.values.zoom }, set: browser.store.data.setZoom)) {
                     ForEach(Preferences.zooms, id: \.self) { Text($0, format: .percent).tag($0) }
                 }
                 Note("보면서 ⌘+와 ⌘-로 바꾼 사이트는 그 크기를 따로 기억합니다. ⌘0을 누르면 기본 확대로 돌아옵니다.")
@@ -338,8 +338,8 @@ private struct PrivacySettings: View {
     private func clear(_ what: Clearing) {
         Task {
             switch what {
-            case .history: store.clearHistory()
-            case .sites(let profile): await store.clearSites(profile)
+            case .history: store.data.clearHistory()
+            case .sites(let profile): await store.data.clearSites(profile)
             case .translator: await browser.translator.clearSites()
             }
             let done = switch what {

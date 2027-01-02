@@ -54,7 +54,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     // 복원했지만 아직 열지 않은 탭은 웹뷰에 주소가 없다.
     func url(for context: WKWebExtensionContext) -> URL? { tab?.url }
     func title(for context: WKWebExtensionContext) -> String? { tab?.title }
-    func isSelected(for context: WKWebExtensionContext) -> Bool { tab != nil && owner?.store?.front.selected === tab }
+    func isSelected(for context: WKWebExtensionContext) -> Bool { tab != nil && owner?.data?.front?.selected === tab }
     func activate(for context: WKWebExtensionContext) async throws { if let tab { tab.store?.select(tab) } }
     func close(for context: WKWebExtensionContext) async throws { if let tab { tab.store?.close(tab) } }
 }
@@ -63,12 +63,12 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
 @MainActor
 final class ExtensionWindow: NSObject, WKWebExtensionWindow {
     private let space: ExtensionSpace
-    weak var store: TabStore?
+    weak var data: BrowserData?
     private var handles: [Int: ExtensionTab] = [:]
 
     init(_ space: ExtensionSpace) { self.space = space }
 
-    var tabs: [Tab] { store?.allTabs.filter { $0.extensionSpace == space } ?? [] }
+    var tabs: [Tab] { data?.allTabs.filter { $0.extensionSpace == space } ?? [] }
 
     func handle(_ tab: Tab) -> ExtensionTab {
         if let handle = handles[tab.id] { return handle }
@@ -80,7 +80,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] { tabs.map(handle) }
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
-        store?.front.selected.flatMap { $0.extensionSpace == space ? handle($0) : nil }
+        data?.front?.selected.flatMap { $0.extensionSpace == space ? handle($0) : nil }
     }
 }
 

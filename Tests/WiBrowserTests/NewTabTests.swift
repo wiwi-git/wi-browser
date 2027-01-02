@@ -20,7 +20,7 @@ extension BrowserTests {
         // 저장했다 되살린 빈 탭도 새 탭이고, 페이지가 있던 탭은 아니다.
         browser.newTab()
         await eventually("검색칸에 커서") { browser.window.firstResponder is NSTextView }
-        store.save()
+        store.data.save()
         let next = TabStore(paths: paths)
         next.restore()
         #expect(next.tabs.map(\.isBlank) == [false, true])

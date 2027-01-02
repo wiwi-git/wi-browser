@@ -77,7 +77,7 @@ extension BrowserWindow {
 
     /// 메뉴와 확장, 다른 앱의 링크가 이 창에 쓰인다.
     func becomeFront() {
-        store.becomeFront()
+        store.data.becomeFront(store)
         MainMenu.retarget(NSApp.mainMenu, to: self)
     }
 

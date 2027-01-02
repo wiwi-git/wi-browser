@@ -28,7 +28,7 @@ extension TabStore {
     /// 모든 창에서, 띄어 쓴 낱말이 제목이나 주소에 모두 든 탭.
     func find(_ query: String) -> [Tab] {
         let words = query.split(separator: " ")
-        return allTabs.filter { tab in
+        return data.allTabs.filter { tab in
             let text = tab.label + " " + (tab.shownURL?.absoluteString.removingPercentEncoding ?? tab.shownURL?.absoluteString ?? "")
             return words.allSatisfy { text.localizedStandardContains($0) }
         }

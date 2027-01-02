@@ -40,7 +40,7 @@ final class Extensions: NSObject {
     private(set) var items: [Item] = []
     /// 확장의 버튼을 눌렀을 때 뜨는 창을 화면에 붙인다.
     @ObservationIgnored var showPopup: (NSPopover) -> Void = { _ in }
-    @ObservationIgnored weak var store: TabStore? { didSet { windows.values.forEach { $0.store = store } } }
+    @ObservationIgnored weak var data: BrowserData? { didSet { windows.values.forEach { $0.data = data } } }
 
     let adBlock: AdBlockUpdater
     @ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -279,10 +279,10 @@ final class Extensions: NSObject {
     private func open(_ url: URL, _ context: WKWebExtensionContext, select: Bool) -> Tab? {
         // 확장이 자기 페이지와 웹 주소만 열게 한다.
         if url.scheme == context.baseURL.scheme, url.host() == context.baseURL.host() {
-            return context.webViewConfiguration.flatMap { store?.front.openExtensionPage(url, $0, select: select) }
+            return context.webViewConfiguration.flatMap { data?.front?.openExtensionPage(url, $0, select: select) }
         }
         guard url.recordable != nil else { return nil }
-        return store?.front.open(url, select: select)
+        return data?.front?.open(url, select: select)
     }
 
     // MARK: 탭의 변화
@@ -340,7 +340,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
         _ controller: WKWebExtensionController, presentActionPopup action: WKWebExtension.Action, for context: WKWebExtensionContext
     ) async throws {
         // 확장이 스스로 띄우면 승인을 묻는 화면을 가리거나 흉내 낼 수 있다. 사용자가 누른 것에만 한 번 답한다.
-        guard let pressed, pressed.id == context.uniqueIdentifier, pressed.tab === store?.front.selected, Date.now.timeIntervalSince(pressed.date) < 10 else {
+        guard let pressed, pressed.id == context.uniqueIdentifier, pressed.tab === data?.front?.selected, Date.now.timeIntervalSince(pressed.date) < 10 else {
             // 준비해 둔 창을 버리지 않으면 WebKit은 떠 있는 것으로 알고 다음 누름을 무시할 수 있다.
             action.closePopup()
             throw ExtensionProblem("사용자가 버튼을 누를 때만 창을 띄울 수 있습니다.")

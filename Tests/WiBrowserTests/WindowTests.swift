@@ -23,7 +23,7 @@ extension BrowserTests {
         await eventually("띄운 창도 그 창에 열린다") { other.store.tabs.count == 2 && store.tabs.count == 1 }
         #expect(Set(store.allTabs.map(\.id)).count == 3)
         #expect(store.find("하나").contains { $0 === tab }, "다른 창의 탭도 찾는다")
-        store.save()
+        store.data.save()
         let again = TabStore(paths: paths)
         again.restore()
         #expect(again.tabs.contains { $0.url == server.url("/") }, "다시 켜면 한 창에 모인다")
@@ -101,7 +101,7 @@ extension BrowserTests {
         await eventually("열림") { two.title == "이" && three.title == "삼" && !two.isLoading && !three.isLoading }
         let second = try #require(browser.openInNewWindow(two)), third = try #require(browser.openInNewWindow(three))
         second.becomeFront()
-        store.save()
+        store.data.save()
         let again = TabStore(paths: paths)
         again.restore()
         #expect(again.selected?.url == server.url("/2"), "마지막에 쓰던 창의 탭을 본다")

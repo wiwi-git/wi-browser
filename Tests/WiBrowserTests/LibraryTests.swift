@@ -113,7 +113,7 @@ extension BrowserTests {
         browser.go("http://127.0.0.1:59871/none")
         await eventually("열기 실패") { tab.loadError != nil }
         #expect(!store.history.visits.contains { $0.url.path() == "/none" })
-        store.save()
+        store.data.save()
         #expect(History(paths: paths).visits.count == 3)
 
         browser.toggleBookmark()
