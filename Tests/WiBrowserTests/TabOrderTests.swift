@@ -104,6 +104,72 @@ extension BrowserTests {
         #expect(TabBar.tabWidth(count: 0, groups: 0, in: 0) == 110)
     }
 
+    @Test func 탭을_옮기면_같은_줄_안에서만_차례가_바뀌고_다시_켜도_남는다() async throws {
+        let server = try await TestServer(["/a": (html, ""), "/b": (html, ""), "/c": (html, ""), "/d": (html, "")])
+        let tabs = ["/a", "/b", "/c", "/d"].map { store.open(server.url($0), select: false) }
+        store.close(store.selected!)
+        let (a, b, c, d) = (tabs[0], tabs[1], tabs[2], tabs[3]), ai = agents.open(nil, for: Session(id: 1))
+        #expect(store.move(a, by: 2) && store.loose.map(\.id) == [b, c, a, d].map(\.id))
+        #expect(store.move(d, by: -9) && store.loose.map(\.id) == [d, b, c, a].map(\.id), "끝을 넘으면 끝에 놓는다")
+        #expect(!store.move(d, by: -1) && !store.move(ai, by: -1))
+        store.pin(b, true)
+        #expect(!store.move(b, by: 1), "고정한 탭은 고정한 탭끼리만 옮긴다")
+        #expect(store.move(c, by: -1) && store.ordered.map(\.id) == [b, c, d, a, ai].map(\.id))
+        await eventually("열림") { tabs.allSatisfy { $0.url != nil && !$0.isLoading } }
+        store.save()
+        let again = TabStore(paths: paths)
+        again.restore()
+        #expect(again.ordered.map { $0.url?.path() } == ["/b", "/c", "/d", "/a"])
+    }
+
+    @Test func 끈_거리만큼_칸을_세고_줄의_끝에서_멈춘다() {
+        #expect(TabBar.steps(moved: 90, index: 1, count: 4, each: 200) == 0)
+        #expect(TabBar.steps(moved: 110, index: 1, count: 4, each: 200) == 1)
+        #expect(TabBar.steps(moved: 5000, index: 1, count: 4, each: 200) == 2)
+        #expect(TabBar.steps(moved: -5000, index: 1, count: 4, each: 200) == -1)
+    }
+
+    /// 앱에 마우스 이벤트를 보내 끈다. 시스템 포인터는 움직이지 않는다.
+    func drag(from start: NSPoint, to end: NSPoint, in window: NSWindow) async throws {
+        func send(_ type: NSEvent.EventType, _ place: NSPoint) async throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            NSApp.sendEvent(event)
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        try await send(.leftMouseDown, start)
+        for step in 1...8 {
+            let part = Double(step) / 8
+            try await send(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
+        }
+        try await send(.leftMouseUp, end)
+        try await Task.sleep(for: .milliseconds(100))
+    }
+
+    /// 탭 줄에서 `index`번째 탭의 가운데. 탭이 모두 가장 넓을 때만 맞다.
+    func tabSpot(_ index: Int, in window: NSWindow) throws -> NSPoint {
+        let content = try #require(window.contentView)
+        func lists(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(lists) }
+        let frame = try #require(lists(content).map { $0.convert($0.bounds, to: nil) }.first { content.bounds.height - $0.maxY < 60 && $0.height < 50 })
+        return NSPoint(x: frame.minX + 8 + 214 * Double(index) + 90, y: frame.midY)
+    }
+
+    @Test func 탭을_마우스로_끌어_차례를_바꾼다() async throws {
+        let a = store.selected!, b = store.open(nil, select: false), c = store.open(nil, select: false)
+        browser.window.setContentSize(NSSize(width: 1280, height: 600))
+        browser.window.orderFront(nil)
+        defer { browser.window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(600))
+        try await drag(from: tabSpot(0, in: browser.window), to: tabSpot(2, in: browser.window), in: browser.window)
+        #expect(store.loose.map(\.id) == [b, c, a].map(\.id))
+        try await drag(from: tabSpot(1, in: browser.window), to: tabSpot(0, in: browser.window), in: browser.window)
+        #expect(store.loose.map(\.id) == [c, b, a].map(\.id))
+        #expect(store.selected === c, "끈 탭을 본다")
+        try await drag(from: tabSpot(0, in: browser.window), to: NSPoint(x: tabSpot(0, in: browser.window).x + 4, y: tabSpot(0, in: browser.window).y), in: browser.window)
+        #expect(store.loose.map(\.id) == [c, b, a].map(\.id), "손이 떨린 것은 끌기가 아니다")
+    }
+
     @Test func 창을_좁혀도_보는_탭이_보이고_세로_휠로_탭_줄을_넘긴다() async throws {
         func lists(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(lists) }
         for _ in 0..<9 { store.open(nil, select: true) }
@@ -121,7 +187,7 @@ extension BrowserTests {
         #expect(list.documentVisibleRect.maxX >= list.documentView!.frame.width - 10, "\(list.documentVisibleRect)")
         let before = list.documentVisibleRect.minX
         #expect(before > 300)
-        func wheels(_ view: NSView) -> [WheelView] { ((view as? WheelView).map { [$0] } ?? []) + view.subviews.flatMap(wheels) }
+        func wheels(_ view: NSView) -> [StripInputView] { ((view as? StripInputView).map { [$0] } ?? []) + view.subviews.flatMap(wheels) }
         let wheel = try #require(wheels(list).first), spot = list.convert(NSPoint(x: list.bounds.midX, y: list.bounds.midY), to: nil)
         #expect(!wheel.scroll(at: NSPoint(x: 300, y: 100), by: 90), "페이지 위의 휠은 건드리지 않는다")
         #expect(wheel.scroll(at: spot, by: 90) && list.documentVisibleRect.minX == before - 90)

@@ -347,6 +347,20 @@ final class TabStore {
         dropEmptyGroups()
         saveSoon()
     }
+    /// 같은 줄(고정, 묶음, 나머지) 안에서 `steps`칸 옮긴다. 음수면 왼쪽이다. 끝이라 그대로면 false를 준다.
+    @discardableResult
+    func move(_ tab: Tab, by steps: Int) -> Bool {
+        let row = row(of: tab)
+        guard let from = row.firstIndex(where: { $0 === tab }) else { return false }
+        let target = row[min(max(from + steps, 0), row.count - 1)]
+        guard target !== tab, let old = tabs.firstIndex(where: { $0 === tab }), let new = tabs.firstIndex(where: { $0 === target }) else { return false }
+        let index = extensions.index(of: tab)
+        // 줄 사이에 낀 다른 줄의 탭은 그대로 두고, 가려는 자리의 탭 바로 앞이나 뒤에 놓는다.
+        tabs.insert(tabs.remove(at: old), at: new)
+        extensions.didMove(tab, from: index)
+        saveSoon()
+        return true
+    }
     func group(_ tab: Tab, named name: String) {
         let group = TabGroup(name: String(name.prefix(60)))
         groups.append(group)

@@ -293,6 +293,10 @@ final class Extensions: NSObject {
         windows[tab.extensionSpace]?.forget(tab)
     }
     func didSelect(_ tab: Tab) { notify(tab) { $0.didActivateTab($1, previousActiveTab: nil) } }
+    func index(of tab: Tab) -> Int { windows[tab.extensionSpace]?.tabs.firstIndex { $0 === tab } ?? NSNotFound }
+    func didMove(_ tab: Tab, from index: Int) {
+        if index != NSNotFound, index != self.index(of: tab) { notify(tab) { $0.didMoveTab($1, from: index, in: windows[tab.extensionSpace]) } }
+    }
     /// 바뀐 것만 알린다. 그대로인 값을 알리면 확장이 같은 페이지를 여러 번 다룬다.
     func didChange(_ tab: Tab) {
         notify(tab) {

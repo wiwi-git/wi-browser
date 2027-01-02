@@ -13,6 +13,12 @@ extension TabStore {
         tabs(in: group).filter { tab in !group.isCollapsed || panes.contains { $0 === tab } }
     }
 
+    /// 탭 줄에서 `tab`과 차례를 바꿀 수 있는 탭들. AI의 탭은 옮기지 않는다.
+    func row(of tab: Tab) -> [Tab] {
+        guard tab.rules.belongsToUser else { return [] }
+        return tab.isPinned ? pinned : tab.group.map(shownTabs) ?? loose
+    }
+
     /// 탭 줄에 보이는 차례.
     var ordered: [Tab] {
         pinned + groups.flatMap(shownTabs) + loose
